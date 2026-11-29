@@ -131,7 +131,7 @@
       const on = global.LRSRecovery.setEnabled(els.recoveryEnabled.checked);
       if (on) saveRecoverySnapshot();
       renderRecoveryPanel();
-      alertUser(on ? 'Local recovery is on: your project is saved in this browser after each training run.' : 'Local recovery is off, and the saved copy was deleted.', 'success');
+      alertUser(on ? 'Local recovery is on: your project, including every row\u2019s input and target values, is saved in this browser after each training run, approval, monitoring check or restoration.' : 'Local recovery is off, and the saved copy was deleted.', 'success');
     });
     els.monitoringFile.addEventListener('change', () => { if (els.monitoringFile.files[0]) loadMonitoringFile(els.monitoringFile.files[0]); });
     els.analyseMonitoringBtn.addEventListener('click', analyseMonitoringData);
@@ -610,7 +610,7 @@
     els.restoreRecoveryBtn.disabled=!meta;els.discardRecoveryBtn.disabled=!meta;
     const on=global.LRSRecovery.enabled();
     if(els.recoveryEnabled)els.recoveryEnabled.checked=on;
-    els.recoverySummary.innerHTML=meta?`<strong>Recovery snapshot available</strong><span>Saved ${escapeHtml(formatCreated(meta.savedAt))} · ${formatNumber(meta.artifactCount)} fitted model(s), which may contain training rows</span>`:(on?'<strong>No recovery snapshot yet.</strong><span>One is saved after each successful training run, approval, monitoring check or project restoration.</span>':'<strong>Local recovery is off.</strong><span>Nothing from your project is kept in this browser.</span>');
+    els.recoverySummary.innerHTML=meta?`<strong>Recovery snapshot available</strong><span>Saved ${escapeHtml(formatCreated(meta.savedAt))} · ${formatNumber(meta.artifactCount)} fitted model(s) and every row's input and target values</span>`:(on?'<strong>No recovery snapshot yet.</strong><span>One is saved after each successful training run, approval, monitoring check or project restoration.</span>':'<strong>Local recovery is off.</strong><span>Nothing from your project is kept in this browser.</span>');
   }
 
   function restoreProjectState(projectInput, sourceLabel){
@@ -635,7 +635,7 @@
     if(!global.LRSRecovery||global.LRSRecovery.enabled()||!global.LRSRecovery.metadata()||!home)return;
     const div=document.createElement('div');div.className='alert warning';div.id='earlierRecoveryNotice';
     const text=document.createElement('span');
-    text.textContent='This browser holds a recovery copy of a project, saved automatically by an earlier version of this app. It may contain training rows. ';
+    text.textContent='This browser holds a recovery copy of a project, saved automatically by an earlier version of this app. It contains the rows of the data you trained on (inputs and target). ';
     const open=document.createElement('button');open.type='button';open.className='text-button';open.textContent='Restore or delete it';
     open.addEventListener('click',()=>{div.remove();if(els.recoveryDialog)els.recoveryDialog.showModal();});
     div.setAttribute('role','status');
@@ -969,7 +969,7 @@
         ${selectField('gpKernel','Kernel','rbf',[['rbf','RBF / squared exponential'],['matern32','Matérn 3/2'],['matern52','Matérn 5/2'],['rq','Rational quadratic'],['linear','Linear kernel']],'gp-always')}
         ${numericField('gpOptimizeIterations','Marginal-likelihood refinement steps (0 = use the fixed values below)',8,0,30,1,'gp-always')}
         <p class="fine-print gp-always">By default the length scale, signal variance and observation noise are estimated from the training data by maximising the marginal likelihood (a grid search refined by a pattern search, on up to 250 rows; the target is standardised inside the GP). The three values below are then ignored. Set the refinement steps to 0 to use them as fixed values, on the standardised target scale (the target divided by its standard deviation). With fewer than about 100 training rows the intervals tend to be too narrow, because the estimated settings are treated as exact.</p>
-        ${numericField('gpLengthScale','Length scale (fixed mode; inputs are standardised)',1,0.000001,null,'any','gp-kernel-length')}
+        ${numericField('gpLengthScale','Length scale (fixed mode; in processed-input units, standardised by default)',1,0.000001,null,'any','gp-kernel-length')}
         ${numericField('gpSignalVariance','Signal variance (fixed mode; standardised target)',1,0.000001,null,'any','gp-always')}
         ${numericField('gpNoiseStd','Observation-noise standard deviation (fixed mode; standardised target)',0.1,0.000001,null,'any','gp-always')}
         ${numericField('gpJitter','Numerical jitter',0.00000001,0.000000000001,null,'any','gp-always')}
@@ -981,7 +981,7 @@
         ${numericField('gpAutoSubsetCount','Subset sizes evaluated',5,2,8,1,'gp-mode-auto')}
         ${numericField('gpSubsetTolerance','Validation tolerance for smaller subset',0.01,0,0.25,0.005,'gp-mode-auto')}
       </div><div id="gpWorkload" class="info-box model-workload"></div>`;
-      if (tuning !== 'manual') ranges = `<p class="fine-print">These ranges are searched only when the refinement steps are 0 (fixed values); otherwise the GP estimates them itself, and tuning only chooses the subset size in automatic subset mode.</p><div class="tuning-range-list">${rangeRow('lengthScale','Length scale',0.1,10,6,'log','continuous','gp-range-length')}${rangeRow('signalVariance','Signal variance',0.1,10,5,'log','continuous','gp-range-always')}${rangeRow('noiseStd','Observation-noise standard deviation',0.001,1,6,'log','continuous','gp-range-always')}${rangeRow('rqAlpha','Rational-quadratic alpha',0.1,10,5,'log','continuous','gp-range-rq')}</div>`;
+      if (tuning !== 'manual') ranges = `<p class="fine-print">Length scale, signal variance and noise ranges are searched only when the refinement steps are 0 (fixed values); otherwise the GP estimates them itself. The rational-quadratic alpha is not estimated, so its range is always searched; automatic subset mode also searches the subset size.</p><div class="tuning-range-list">${rangeRow('lengthScale','Length scale',0.1,10,6,'log','continuous','gp-range-length')}${rangeRow('signalVariance','Signal variance',0.1,10,5,'log','continuous','gp-range-always')}${rangeRow('noiseStd','Observation-noise standard deviation',0.001,1,6,'log','continuous','gp-range-always')}${rangeRow('rqAlpha','Rational-quadratic alpha',0.1,10,5,'log','continuous','gp-range-rq')}</div>`;
     }
     if (type === 'ann') {
       manual = `<div class="form-grid four">
