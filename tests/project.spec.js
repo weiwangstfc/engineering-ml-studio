@@ -1402,3 +1402,39 @@ test.describe('Project mode — workflow navigation state', () => {
     expect(await page.evaluate(() => window.EMSProjectShell.currentPanel())).toBe('step-upload');
   });
 });
+
+// 2026-12-03 (user report: "stage 6 asks for new data — what does that mean?"). The app says which file goes where:
+// one training file in stage 1 (the app makes the training/validation/test split), new rows in stage 6 Part A with
+// the exact input columns listed, and Part B as optional and for later. Example: CHF, then an unseen laboratory.
+test.describe('Which data goes where', () => {
+  test('stage 1 explains the one training file; stage 6 lists the columns a prediction file needs; Part B is optional', async ({ page }) => {
+    test.setTimeout(120_000);
+    const EX = n => path.join(__dirname, '..', 'examples', n);
+    await page.goto('/?localOnly=1');
+    await page.waitForFunction(() => !!(window.LocalRegressionApp && window.EMSProjectShell));
+    await page.locator('.top-nav [data-nav="project"]').click();
+    await expect(page.locator('#dataRolesNote')).toContainText('You do not split it yourself');
+    await expect(page.locator('#dataRolesNote')).toContainText('Stage 6 is for new data');
+    await page.setInputFiles('#csvFile', EX('chf_sample.csv'));
+    await expect(page.locator('#targetColumn option', { hasText: 'chf_kw_m2' })).toHaveCount(1);
+    await page.evaluate(() => window.EMSProjectShell.goToPanel('step-features'));
+    await page.selectOption('#targetColumn', 'chf_kw_m2');
+    await page.click('#autoFeaturesBtn');
+    await page.evaluate(() => window.EMSProjectShell.goToPanel('step-split'));
+    await page.click('#trainBtn');
+    await expect(page.locator('#trainingStatus')).toContainText('complete', { timeout: 60_000 });
+    await page.evaluate(() => window.EMSProjectShell.goToPanel('step-predict'));
+    const features = await page.evaluate(() => window.LocalRegressionApp.state.artifact.selectedFeatures);
+    for (const f of features) await expect(page.locator('#predictionRequiredColumns')).toContainText(f);
+    await expect(page.locator('#predictionFileHelp')).toContainText('measured target is not needed');
+    await expect(page.locator('#monitoringFileHelp')).toContainText('Optional, and for later');
+    // A file from a laboratory outside the training data predicts; its measured target is offered for comparison,
+    // not reported as an ignored column.
+    await page.setInputFiles('#predictionFile', EX('chf_unseen_lab_kim2000.csv'));
+    await expect(page.locator('#predictionSummary')).toContainText('Generated 482 predictions');
+    const alert = page.locator('.alert', { hasText: 'Show measured target values' });
+    await expect(alert).toContainText('chf_kw_m2');
+    await expect(alert).not.toContainText(/ignored: [^.]*chf_kw_m2/);
+    await expect(page.locator('.alert', { hasText: 'Step 7' })).toHaveCount(0);
+  });
+});
