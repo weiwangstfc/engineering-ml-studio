@@ -16,6 +16,14 @@ release version, so files from earlier releases keep opening. Release process: `
 - k-nearest neighbours predicts about five times faster (a 10,000-row Train click: 46 s → 9 s), with identical
   results.
 
+### Which data goes where
+
+- Project mode now says which file goes where. Stage 1 takes one CSV with the inputs and the measured target; the
+  app makes the training/validation/test split itself. Stage 6 Part A takes new rows, and lists the exact input
+  columns they need; the measured target is not needed, and if present it is offered for comparison rather than
+  reported as an ignored column. Part B (monitoring) is marked optional, for later, once the model is in use.
+  The user guide has a matching table, with the critical heat flux unseen-laboratory file as the example.
+
 ### Other free tools
 
 - Learn → *Beyond this tool* now names other free tools (Orange, KNIME, JASP, Weka, jamovi, JAXSR), where each

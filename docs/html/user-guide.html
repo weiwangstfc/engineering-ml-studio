@@ -368,6 +368,19 @@ locally. The numbers differ slightly from the browser — different model code �
 <p>Project mode is a workspace in six stages, listed in the navigator on the left. Each stage starts with a collapsible <em>Stage guidance</em>
 box; numbered markers show the order of the steps within a stage. Click a setting to see what it means and what to enter.</p>
 
+<h3 id="which-data-goes-where">Which data goes where</h3>
+<table>
+<thead><tr><th>Where</th><th>What file</th><th>Does it need the measured target?</th></tr></thead>
+<tbody>
+<tr><td>Stage 1 · Load data</td><td>Your dataset: one CSV with the inputs and the measured value to predict. You do not split it yourself: in stage 4 the app divides its rows into <em>training</em> rows (the model learns from them), <em>validation</em> rows (to choose settings and compare models) and <em>test</em> rows (kept aside for one final, independent check).</td><td>Yes</td></tr>
+<tr><td>Stage 6 · Part A · Predict</td><td>New rows the model has not seen: the conditions you want predictions for, with the same input column names as the training file (the app lists them). Not the training file again — its test rows were already scored in stage 5.</td><td>No. If present, it can be shown for comparison.</td></tr>
+<tr><td>Stage 6 · Part B · Monitor</td><td>Optional, and for later, once the model is in use: the predictions you made (Part A's download) together with the outcomes measured afterwards, in one CSV.</td><td>Yes, plus the predicted values</td></tr>
+</tbody>
+</table>
+<p>Example with the critical heat flux data: load <code>chf_sample.csv</code> or <code>chf_full.csv</code> in stage 1; in stage 6 Part A, predict
+<code>chf_unseen_lab_kim2000.csv</code>, measurements from a laboratory that is in none of the training files, and tick <em>Show measured target
+values</em> to see how far the model carries.</p>
+
 <h3 id="stage-1-load-data">Stage 1 · Load data</h3>
 <p>Drop a CSV file on the upload area or choose one. Recommended size: up to 25,000 rows and 50 columns. The file never leaves your computer.</p>
 <p>After loading, a <strong>file check</strong> lists any layout problems, each with what was found, its effect on the model and how to fix the
@@ -467,12 +480,13 @@ edit it before use.</li>
 
 <h3 id="stage-6-predict">Stage 6 · Predict and export</h3>
 <ol>
-<li>Upload a CSV of new input conditions, with the same input columns as the training data.</li>
+<li>Upload new rows to predict: the conditions you want predictions for, with the same input columns as the training data (the app lists them). The measured target is not needed.</li>
 <li>Check the predictions and the <strong>applicability</strong> summary: rows outside the range the model was trained on are flagged, not silently trusted. The range check looks at each input on its own: a row can have every value inside the training ranges and still be a combination of conditions the data never covered. To test for that, switch on <em>Check predictions for new combinations of conditions</em> in stage 4 before training: rows further from every training row than 95% of training rows are from each other are then flagged as new combinations (about 5% of ordinary new rows are flagged too). It works by keeping up to 2,000 training rows inside the model, so it is off by default — see the Privacy policy. The critical heat flux <em>unseen-laboratory</em> files in <code>examples/</code> show exactly this — they pass the range check, yet the errors are larger, very much so for one of them (Explore lesson 6, stage 4).</li>
 <li>Download the predicted values, optionally with the original inputs.</li>
 </ol>
 
 <h3 id="stage-6-monitor">Stage 6 · Monitor and revalidate</h3>
+<p>Optional, and for later: once the model is in use and the real outcomes of earlier predictions have been measured.</p>
 <ol>
 <li>Upload results measured in service together with the predictions made for them.</li>
 <li>Match the columns (measured, predicted, interval bounds, optional group and date) and analyse.</li>

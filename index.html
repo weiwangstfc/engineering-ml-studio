@@ -663,6 +663,10 @@ jupyter lab notebooks/pipe_pressure_drop.ipynb</code></pre>
           <span>Recommended: up to 25,000 rows and 50 original columns</span>
           <button id="chooseCsvBtn" class="button primary" type="button">Choose CSV</button>
         </div>
+        <div id="dataRolesNote" class="info-box compact-box training-only data-roles-note"><strong>One file for training.</strong> Load one CSV that contains
+          the inputs <em>and</em> the measured value you want to predict. You do not split it yourself: in stage 4 the app divides its rows into
+          <em>training</em> rows (the model learns from them), <em>validation</em> rows (to choose settings) and <em>test</em> rows (kept aside for
+          the final check). Stage 6 is for <em>new</em> data, after training.</div>
         <p class="fine-print upload-help training-only">First time with your own data?
           <a href="#learn" data-mode="learn" data-scroll-to="learnPrepare">How to prepare your CSV</a>, with a downloadable template.</p>
         <!-- Other ways to start. Each option says what it is for and which file it takes,
@@ -1246,7 +1250,11 @@ jupyter lab notebooks/pipe_pressure_drop.ipynb</code></pre>
           <p><strong>Look for:</strong> the applicability summary — check how many prediction rows fall inside the valid input range before relying on the numbers.</p>
         </details>
         <div id="approvedPackageSummary" class="approved-package-summary">No approved prediction package is loaded. Full-workspace users may still predict with the active fitted model.</div>
-        <h3 class="step-heading"><span class="step-badge">1</span> Upload a CSV of new input conditions</h3>
+        <h3 class="step-heading"><span class="step-badge">1</span> Upload new rows to predict</h3>
+        <div id="predictionFileHelp" class="info-box compact-box"><strong>Which file?</strong> Rows the model has not seen: the conditions you
+          want predictions for. It needs the same input columns as your training file<span id="predictionRequiredColumns"></span>, with the same
+          column names. The measured target is not needed; if your file has it (for example, measurements from a new test campaign), you can show
+          it for comparison below. There is no need to upload the training file again: its test rows were already scored in stage 5.</div>
         <div class="action-row wrap">
           <label class="file-button button primary">Upload prediction CSV<input id="predictionFile" type="file" accept=".csv,text/csv" hidden></label>
           <label>Plot predictions against input feature<select id="predictionFeature"></select></label>
@@ -1279,6 +1287,10 @@ jupyter lab notebooks/pipe_pressure_drop.ipynb</code></pre>
           <p><strong>Why it matters:</strong> real-world data drifts over time. A model that was accurate at approval can degrade, which is a condition requiring review.</p>
           <p><strong>Look for:</strong> a rising error trend, poor interval coverage, or specific groups drifting — any of these is a signal to revalidate the model.</p>
         </details>
+        <div id="monitoringFileHelp" class="info-box compact-box"><strong>Optional, and for later: once the model is in use.</strong> When the real
+          outcomes of rows you predicted in Part A have been measured, put the predicted values (Part A's download) and the measured values in one
+          CSV and upload it here. It shows whether the model still performs as it did in testing. If you are building or evaluating a model, you
+          can skip Part B.</div>
         <h3 class="step-heading"><span class="step-badge">1</span> Upload results measured in service, with their predictions</h3>
         <div class="action-row wrap">
           <label class="file-button button primary">Upload monitoring CSV<input id="monitoringFile" type="file" accept=".csv,text/csv" hidden></label>
