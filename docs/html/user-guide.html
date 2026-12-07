@@ -401,7 +401,9 @@ are always converted back to the original units. Compare with and without using 
 look like identifiers (row numbers, sample IDs). Untick anything that would not be known when you make a future prediction. “Filter columns”
 narrows a long list.</li>
 <li><strong>Data-quality assistant.</strong> Checks such as identifier-like columns, constant columns and missing values, for the selected
-target and inputs.</li>
+target and inputs. Where the fix is to leave an input out (an identifier, a constant or mostly missing column, a column that copies the
+target), the finding has an <em>Exclude</em> button; it does the same as unticking the column above, and <em>Include it again</em> undoes it.
+Duplicate rows and missing target values need a different response, so they have no button.</li>
 </ol>
 
 <h3 id="stage-3-prepare-data">Stage 3 · Prepare data</h3>

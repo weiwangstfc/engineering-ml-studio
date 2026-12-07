@@ -759,6 +759,7 @@ jupyter lab notebooks/pipe_pressure_drop.ipynb</code></pre>
           </div>
           <div id="dataQualitySummary" class="quality-summary">Load a CSV to run data-quality checks.</div>
           <div class="table-wrap quality-table-wrap"><table id="dataQualityTable"></table></div>
+          <p id="dataQualityActionStatus" class="fine-print quality-action-status" aria-live="polite"></p>
         </section>
         <div class="stage-nav"><button class="button secondary stage-continue" type="button" data-target="step-preprocess">Continue to data preparation</button></div>
       </section>
@@ -1404,6 +1405,7 @@ jupyter lab notebooks/pipe_pressure_drop.ipynb</code></pre>
   <dialog id="dataQualityHelpDialog" class="system-dialog">
     <h2>What the data-quality assistant checks</h2>
     <p>The assistant runs local checks when the target or selected features change. It flags duplicate rows, missing values, constant or near-constant columns, ID-like features, high-cardinality categories, missing target values, features equal to the target, and extremely high numeric correlation with the target.</p>
+    <p><strong>One-click responses:</strong> a finding about one selected input (identifier-like, constant, mostly missing, possible leakage, many categories) has an <em>Exclude</em> button that unticks that input; <em>Include it again</em> undoes it. Whether to exclude is still your judgement: an input with many missing values or many categories may be worth keeping and preparing differently.</p>
     <p><strong>Severity:</strong> critical findings can invalidate fitting or interpretation; warnings need review; information items explain workflow state. These checks do not verify units, scientific plausibility, sampling representativeness, causal validity, or every form of target leakage.</p>
     <form method="dialog"><button class="button primary">Close</button></form>
   </dialog>

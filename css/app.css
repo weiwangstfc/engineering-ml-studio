@@ -693,3 +693,7 @@ button.topbar-action { font: inherit; cursor: pointer; }
 .file-check-info .file-check-chip { background: var(--accent); color: var(--primary); }
 /* Notice about a recovery copy left by an earlier version (shown above every view). */
 #earlierRecoveryNotice{margin:12px auto;max-width:1100px;display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+
+/* C5: one-click responses in the data-quality table */
+.compact-button{padding:.35rem .6rem;font-size:.8rem;white-space:nowrap}.quality-action{margin-top:.4rem}.quality-action-status{min-height:1.2em;margin-top:.5rem}
+#dataQualityTable td{white-space:normal}#dataQualityTable td:first-child{white-space:nowrap}#dataQualityTable .wrap-cell{min-width:10rem}

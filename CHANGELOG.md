@@ -16,6 +16,13 @@ release version, so files from earlier releases keep opening. Release process: `
 - k-nearest neighbours predicts about five times faster (a 10,000-row Train click: 46 s → 9 s), with identical
   results.
 
+### Acting on data-quality findings (WORKPLAN C5)
+
+- In stage 2, a data-quality finding about one selected input (identifier-like, constant or near-constant, mostly
+  missing, possible target leakage, many categories) now has an **Exclude** button, with *Include it again* to
+  undo. It does exactly what unticking the column does. The findings table also no longer needs sideways
+  scrolling on a laptop screen.
+
 ### Export your analysis as a Python notebook (WORKPLAN B6)
 
 - Stage 5 → *Save and export* → **Export as Python notebook** writes a Jupyter notebook that repeats the analysis
