@@ -946,16 +946,18 @@ notebook_coefficients = None
 print(f"{fitted.n_estimators_} trees, learning rate {params['learningRate']}")`
     },
     knn: {
-      fidelity: 'scikit-learn\'s `KNeighborsRegressor` (brute-force search) finds the same neighbours by the same distance, and the notebook applies the app\'s rule for neighbours at distance zero, so the predictions agree except where two training rows are exactly equally far from a new row.',
+      fidelity: 'scikit-learn\'s `KNeighborsRegressor` (ball-tree search, exact distances) finds the same neighbours by the same distance, and the notebook applies the app\'s rule for neighbours at distance zero, so the predictions agree except where two training rows are exactly equally far from a new row.',
       markdown: `## 5. The model: k-nearest-neighbour regression
 
 The prediction for a row is the average target of its k nearest training rows, weighted by 1/distance or
 equally, by Euclidean or Manhattan distance on the prepared inputs. scikit-learn's \`KNeighborsRegressor\` with a
-brute-force search finds the same neighbours. The app's rule for neighbours at distance zero (only their values
+ball-tree search finds the same neighbours. (A ball tree computes each distance directly, so a row's distance to
+itself is exactly 0. The brute-force search computes Euclidean distances by a faster formula that, on some
+processors, leaves about 1e-8 for identical rows, enough to miss the zero-distance rule.) The app's rule for neighbours at distance zero (only their values
 are averaged, with either weighting) is applied on top, because scikit-learn's uniform weighting would average all
 k. The two then agree except where training rows are exactly equally far from a new row and the k-th place is shared.`,
       code: String.raw`fitted = KNeighborsRegressor(n_neighbors=int(params["k"]), weights=params["weighting"],
-                             p=int(params["distancePower"]), algorithm="brute").fit(X_train, z_train)
+                             p=int(params["distancePower"]), algorithm="ball_tree").fit(X_train, z_train)
 
 
 def predict_point(X):
