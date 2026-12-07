@@ -1732,6 +1732,17 @@
     populateSelect(els.diagnosticSource, columns, 'No source grouping', knownSource || els.diagnosticSource.value);
     populateSelect(els.validationGroup, columns, 'No group requirement', (state.artifact.validation&&state.artifact.validation.groupColumn)||knownSource||els.validationGroup.value);
     populateSelect(els.predictionFeature, state.artifact.selectedFeatures || [], null, state.artifact.selectedFeatures && state.artifact.selectedFeatures[0]);
+    renderPredictionRequiredColumns();
+  }
+
+  // Stage 6 Part A says which columns a prediction file needs: the inputs the active model was trained on.
+  function renderPredictionRequiredColumns() {
+    const target = document.getElementById('predictionRequiredColumns');
+    if (!target) return;
+    // Same source as the check in predictUnknownCsv, so the list shown is the list enforced.
+    const a = state.artifact || {};
+    const features = (a.preprocessor && a.preprocessor.inputFeatures) || a.selectedFeatures || [];
+    target.textContent = features.length ? ` (${features.join(', ')})` : '';
   }
 
   function renderResults() {
@@ -2140,8 +2151,11 @@
       if (els.predictionMeasuredTarget) els.predictionMeasuredTarget.disabled = true;
       renderUnknownPredictionPlot(); renderPredictionApplicability(transformed.rowIndices); els.downloadUnknownPredictionsBtn.disabled=false;
       els.predictionSummary.innerHTML=`Generated <strong>${formatNumber(state.predictionOutput.length)}</strong> predictions locally.${transformed.dropped.length?` ${formatNumber(transformed.dropped.length)} rows were dropped by preprocessing rules.`:''} ${lower?`Intervals: ${Math.round(state.artifact.uncertainty.level*100)}% · ${escapeHtml(interval.method)}.`:'No uncertainty interval is available.'}`;
-      if (schemaCheck.unexpectedColumns.length) alertUser(`Prediction completed. Extra columns were ignored: ${schemaCheck.unexpectedColumns.join(', ')}`, 'warning');
-      else alertUser('Unknown-data predictions are ready in Step 7.', 'success');
+      // The measured target is not an input, but it is not "ignored" either: it can be shown for comparison.
+      const ignored = schemaCheck.unexpectedColumns.filter(column => column !== state.artifact.target);
+      const targetNote = headers.includes(state.artifact.target) ? ` The file also has the measured target (${state.artifact.target}): tick "Show measured target values" to compare.` : '';
+      if (ignored.length) alertUser(`Prediction completed. Columns the model does not use were ignored: ${ignored.join(', ')}.${targetNote}`, 'warning');
+      else alertUser(`Predictions are ready: check them below, then download them.${targetNote}`, 'success');
     } catch(error){alertUser(error.message,'error');}
     finally{els.predictionFile.value='';}
   }
