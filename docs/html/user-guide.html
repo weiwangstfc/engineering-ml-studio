@@ -506,10 +506,20 @@ Colab sends them to Google. The tuning search and cross-validation are not repea
 </ol>
 
 <h2 id="saving">6. Saving and reopening work</h2>
-<p>Use <em>Save project</em> (stage 5, Save and export) to keep your experiments, settings and approval records in a <code>.mlproject</code> file.
+<p>Use <em>Save project</em> (in the top bar, or stage 5, Save and export) to keep your experiments, settings and approval records in a <code>.mlproject</code> file.
 It is not a copy of your CSV (load that again after reopening to retrain), but it does keep every row's values for the inputs and target you used, so the result plots can be redrawn: treat the file like the data. <em>Download model</em>
 saves one trained model as a <code>.mlmodel</code> file, which can predict new data without retraining. Files saved by earlier versions open
 in this version: compatibility is decided by each file’s schema version, not by the application version.</p>
+<ul>
+<li><strong>Is my work saved?</strong> Next to the project's progress, the top bar says <em>Not saved yet</em> after the first training,
+<em>Unsaved changes</em> after a new experiment, approval decision or monitoring record, and <em>Saved</em> (or <em>Downloaded</em>, when the
+browser put the file in its download folder) with the time and file name once it is in a file. <em>Save project</em> is available once a model
+has been trained.</li>
+<li><strong>Leaving the page.</strong> If there are experiments that are in no project file, the browser asks before you leave or reload the
+page, unless <em>Local recovery</em> (footer) is on and keeps a copy in this browser.</li>
+<li><strong>Reopening.</strong> <em>Open project</em> in the top bar or stage 1, or <em>Open a saved project</em> on the Home page. The message
+then says how many experiments were restored and which CSV to load again (stage 1) to retrain or predict with the data.</li>
+</ul>
 
 <h2 id="governance">7. Operational use: approval and governance</h2>
 <p>For a model to be released into regulated or routine use, stage 5 offers acceptance criteria, an approval record with intended and prohibited
