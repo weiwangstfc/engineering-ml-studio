@@ -53,6 +53,20 @@
     els.privacyInfoBtn.addEventListener('click', () => els.privacyDialog.showModal());
     if (els.systemIntegrityBtn && els.integrityDialog) els.systemIntegrityBtn.addEventListener('click', () => els.integrityDialog.showModal());
     if (els.systemRecoveryBtn && els.recoveryDialog) els.systemRecoveryBtn.addEventListener('click', () => els.recoveryDialog.showModal());
+    // C5: one-click responses to data-quality findings, delegated so they survive each re-render of the table.
+    if (els.dataQualityTable) els.dataQualityTable.addEventListener('click', event => {
+      const button = event.target.closest('[data-exclude-feature]');
+      if (!button) return;
+      const name = button.dataset.excludeFeature;
+      setFeatureSelected(name, false); showQualityActionStatus(name, true);
+    });
+    const qualityStatus = document.getElementById('dataQualityActionStatus');
+    if (qualityStatus) qualityStatus.addEventListener('click', event => {
+      const button = event.target.closest('[data-include-feature]');
+      if (!button) return;
+      const name = button.dataset.includeFeature;
+      setFeatureSelected(name, true); showQualityActionStatus(name, false);
+    });
     if (els.dataQualityHelpBtn && els.dataQualityHelpDialog) els.dataQualityHelpBtn.addEventListener('click', () => els.dataQualityHelpDialog.showModal());
     els.chooseCsvBtn.addEventListener('click', event => { event.stopPropagation(); els.csvFile.click(); });
     els.dropZone.addEventListener('click', event => { if (event.target !== els.chooseCsvBtn) els.csvFile.click(); });
@@ -222,6 +236,7 @@
       const shapeCheck = global.LRSSecurity.validateCsvShape(rows, headers);
       if (!shapeCheck.valid) throw new Error(shapeCheck.issues.map(issue => issue.message).join(' '));
       state.rows = rows; state.headers = headers; state.profiles = MLCore.inferColumns(rows, headers); state.fileName = file.name;
+      { const status = document.getElementById('dataQualityActionStatus'); if (status) status.textContent = ''; }
       state.target = ''; state.selectedFeatures.clear(); state.lastSplit = null; state.datasetFingerprint = null; state.dataQuality = null; state.predictionApplicability = [];
       state.datasetFingerprintPromise = calculateDatasetFingerprint(csvText).then(fingerprint => {
         state.datasetFingerprint = fingerprint; renderDataset(); return fingerprint;
@@ -255,7 +270,38 @@
     state.dataQuality = global.LRSValidation.analyseDataQuality(state.rows,state.headers,state.profiles,{target:state.target,selectedFeatures:Array.from(state.selectedFeatures)});
     const c=state.dataQuality.counts;
     els.dataQualitySummary.innerHTML=`<div class="quality-count critical"><strong>${formatNumber(c.critical||0)}</strong><span>Critical</span></div><div class="quality-count warning"><strong>${formatNumber(c.warning||0)}</strong><span>Warnings</span></div><div class="quality-count information"><strong>${formatNumber(c.information||0)}</strong><span>Information</span></div>`;
-    els.dataQualityTable.innerHTML=`<thead><tr><th>Severity</th><th>Finding</th><th>Details</th><th>Columns</th><th>Recommendation</th></tr></thead><tbody>${state.dataQuality.findings.map(item=>`<tr><td><span class="severity-badge ${escapeAttr(item.severity)}">${escapeHtml(capitalize(item.severity))}</span></td><td>${escapeHtml(item.title)}</td><td class="wrap-cell">${escapeHtml(item.details)}</td><td class="wrap-cell">${escapeHtml((item.columns||[]).join(', ')||'—')}</td><td class="wrap-cell">${escapeHtml(item.recommendation||'—')}</td></tr>`).join('')}</tbody>`;
+    const findings=state.dataQuality.findings;
+    els.dataQualityTable.innerHTML=`<thead><tr><th>Severity</th><th>Finding</th><th>Details</th><th>Columns</th><th>Recommendation</th></tr></thead><tbody>${findings.map(item=>{
+      const column=qualityActionColumn(item);
+      const action=column?`<div class="quality-action"><button type="button" class="button secondary compact-button quality-exclude" data-exclude-feature="${escapeAttr(column)}">Exclude ${escapeHtml(column)}</button></div>`:'';
+      return `<tr><td><span class="severity-badge ${escapeAttr(item.severity)}">${escapeHtml(capitalize(item.severity))}</span></td><td>${escapeHtml(item.title)}</td><td class="wrap-cell">${escapeHtml(item.details)}</td><td class="wrap-cell">${escapeHtml((item.columns||[]).join(', ')||'—')}</td><td class="wrap-cell">${escapeHtml(item.recommendation||'—')}${action}</td></tr>`;
+    }).join('')}</tbody>`;
+  }
+
+  // C5: findings about one selected input variable offer a one-click "Exclude" (WORKPLAN C5). Excluding an input
+  // is the fix these findings recommend; the others (duplicate rows, missing target values, a small dataset) need
+  // a different response, so they have no button. For leakage findings the input is the first column, not the target.
+  const QUALITY_EXCLUDE_CODES = new Set(['id_like_feature','constant_column','near_constant','high_missing','moderate_missing',
+    'exact_target_leakage','extreme_target_correlation','high_cardinality']);
+  function qualityActionColumn(item) {
+    if (!item || !QUALITY_EXCLUDE_CODES.has(item.code)) return null;
+    const column = (item.columns || [])[0];
+    return column && column !== state.target && state.selectedFeatures.has(column) ? column : null;
+  }
+
+  // The same effect as ticking or unticking the column in the input list (renderFeatureList's change handler).
+  function setFeatureSelected(name, selected) {
+    if (!state.headers.includes(name) || name === state.target) return;
+    if (selected) state.selectedFeatures.add(name); else state.selectedFeatures.delete(name);
+    renderFeatureList(); estimatePreprocessing(); renderDataQuality(); unlockWorkflow();
+  }
+
+  function showQualityActionStatus(name, excluded) {
+    const status = document.getElementById('dataQualityActionStatus');
+    if (!status) return;
+    status.innerHTML = excluded
+      ? `<span>Excluded <strong>${escapeHtml(name)}</strong> from the input variables.</span> <button type="button" class="text-button" data-include-feature="${escapeAttr(name)}">Include it again</button>`
+      : `<span>Included <strong>${escapeHtml(name)}</strong> again.</span>`;
   }
 
   function optionalNumberValue(element) {
