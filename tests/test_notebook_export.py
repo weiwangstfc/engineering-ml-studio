@@ -106,17 +106,49 @@ class ExportedNotebookTests(unittest.TestCase):
 
     def test_closed_form_models_agree_with_the_app(self):
         for name, (_, executed) in self.results.items():
-            if isinstance(executed, Exception):
+            if isinstance(executed, Exception) or not agreement_of(executed)["closedForm"]:
                 continue
             with self.subTest(notebook=name):
                 a = agreement_of(executed)
-                self.assertTrue(a["closedForm"])
                 self.assertTrue(a["rowsMatch"], "rows used after preparation differ from the app's")
                 self.assertTrue(a["lambdaMatches"], "target-transformation lambda differs from the app's")
                 self.assertLessEqual(a["preprocessingMaxRelDiff"], TOLERANCE)
                 self.assertLessEqual(a["coefficientMaxRelDiff"], TOLERANCE)
                 self.assertLessEqual(a["testMetricMaxRelDiff"], TOLERANCE)
                 self.assertLessEqual(a["allMetricMaxRelDiff"], TOLERANCE)
+
+    def test_scikit_learn_models_same_data_and_measured_agreement(self):
+        """B6b: the data, split and preparation are the app's exactly; the model is scikit-learn's.
+
+        Bounds from the measured values (docs/html/user-guide.html, Appendix B) with a margin: the same algorithm
+        (k-NN, GP with the app's kernel, elastic net with the same objective) agrees closely on all three splits;
+        quantile regression, bounded on the test split, differs by the app's small L2 penalty and iteration. For the others (different split
+        search, random draws or scale estimation) only a sanity guard is asserted: test R² within 0.1 of the app's.
+        It catches a broken mapping; it is not a claim of agreement.
+        """
+        bounds = {"knn": 1e-9, "gp": 1e-6, "elasticnet": 1e-6, "quantile": 1e-3}
+        seen = set()
+        for name, (_, executed) in self.results.items():
+            if isinstance(executed, Exception):
+                continue
+            a = agreement_of(executed)
+            if a["closedForm"]:
+                continue
+            seen.add(a["modelType"])
+            with self.subTest(notebook=name, model=a["modelType"]):
+                self.assertTrue(a["rowsMatch"])
+                self.assertTrue(a["lambdaMatches"])
+                self.assertLessEqual(a["preprocessingMaxRelDiff"], TOLERANCE)
+                if a["modelType"] == "quantile":
+                    # Test split only: on the training rows the exact LP solution passes exactly through p + 1 rows
+                    # per quantile plane, so interval coverage there differs by a few rows (documented in the guide).
+                    self.assertLessEqual(a["testMetricMaxRelDiff"], bounds["quantile"])
+                elif a["modelType"] in bounds:
+                    # All three splits: the k-NN zero-distance rule shows on the training rows only.
+                    self.assertLessEqual(a["allMetricMaxRelDiff"], bounds[a["modelType"]])
+                else:
+                    self.assertLess(abs(a["testR2"]["notebook"] - a["testR2"]["app"]), 0.1)
+        self.assertEqual(seen, {"elasticnet", "robust", "tree", "forest", "gboost", "knn", "quantile", "gp", "ann"})
 
     def test_split_rows_match_the_settings(self):
         for name, (nb, executed) in self.results.items():
