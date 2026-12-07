@@ -24,7 +24,16 @@
   'use strict';
 
   const EXPORT_VERSION = 1;
-  const SUPPORTED_MODELS = Object.freeze(['linear', 'polynomial', 'ridge']);
+  const SUPPORTED_MODELS = Object.freeze(['linear', 'polynomial', 'ridge', 'elasticnet', 'robust', 'tree', 'forest', 'gboost', 'knn',
+    'quantile', 'gp', 'ann']);
+  // Closed-form fits agree with the app to round-off; the others are fitted by scikit-learn's own algorithms (B6b).
+  const CLOSED_FORM = Object.freeze(['linear', 'polynomial', 'ridge']);
+  // Models whose intervals the app calibrates on the validation rows (split-conformal; js/training-job.js).
+  const CONFORMAL = Object.freeze(['elasticnet', 'robust', 'tree', 'forest', 'gboost', 'knn', 'ann']);
+  const MODEL_LABELS = Object.freeze({ linear: 'linear regression', polynomial: 'polynomial response surface', ridge: 'ridge regression',
+    elasticnet: 'elastic-net regression', robust: 'Huber robust regression', tree: 'decision-tree regression',
+    forest: 'random-forest regression', gboost: 'gradient-boosted trees', knn: 'k-nearest-neighbour regression',
+    quantile: 'linear quantile regression', gp: 'Gaussian-process regression', ann: 'neural-network regression' });
   const SPLITS = ['training', 'validation', 'test'];
 
   // ---------------------------------------------------------------------------------------------
@@ -32,10 +41,12 @@
   // must not contain backticks or a dollar sign followed by a brace.
   // ---------------------------------------------------------------------------------------------
 
-  const PY_IMPORTS = String.raw`import hashlib
+  const PY_IMPORTS = String.raw`import copy
+import hashlib
 import json
 import math
 import re
+import warnings
 from pathlib import Path
 
 import numpy as np
@@ -43,6 +54,7 @@ import pandas as pd
 import scipy.linalg
 from scipy import stats
 from sklearn.linear_model import LinearRegression, Ridge
+__MODEL_IMPORTS__
 
 pd.set_option("display.precision", 6)
 SPLITS = ("training", "validation", "test")`;
@@ -761,6 +773,349 @@ pd.DataFrame({"coefficient": notebook_coefficients}, index=["(intercept)", *feat
     }
   };
 
+  // ---------------------------------------------------------------------------------------------
+  // B6b: the other nine models, fitted with scikit-learn's own algorithms.
+  // ---------------------------------------------------------------------------------------------
+
+  const MODEL_IMPORTS = {
+    elasticnet: 'from sklearn.linear_model import ElasticNet',
+    robust: 'from sklearn.linear_model import HuberRegressor',
+    tree: 'from sklearn.tree import DecisionTreeRegressor',
+    forest: 'from sklearn.ensemble import RandomForestRegressor',
+    gboost: 'from sklearn.ensemble import GradientBoostingRegressor',
+    knn: 'from sklearn.neighbors import KNeighborsRegressor',
+    quantile: 'from sklearn.linear_model import QuantileRegressor',
+    gp: 'from sklearn.gaussian_process import GaussianProcessRegressor\nfrom sklearn.gaussian_process.kernels import ConstantKernel, DotProduct, Matern, RBF, RationalQuadratic, WhiteKernel',
+    ann: 'from sklearn.neural_network import MLPRegressor'
+  };
+
+  const PY_SHARED_SKLEARN = String.raw`# Shared by the scikit-learn models: the settings the app chose, its input standardisation (population SD,
+# fitted on the training rows) and its split-conformal prediction interval.
+params = SETTINGS["modelSettings"]
+seed = int(SETTINGS["seed"])
+level = SETTINGS["uncertainty"]["level"]
+X_train, z_train = sets["training"]["X"], sets["training"]["z"]
+
+
+def app_standardiser(X):
+    means = np.array([js_mean(list(X[:, j])) for j in range(X.shape[1])])
+    scales = np.array([math.sqrt(js_variance(list(X[:, j]))) or 1.0 for j in range(X.shape[1])])
+    return means, scales
+
+
+def conformal_half_width(predict):
+    """The ceil((m+1)(1-alpha))-th smallest absolute validation residual, or None if there are too few rows."""
+    residuals = np.sort(np.abs(sets["validation"]["z"] - predict(sets["validation"]["X"])))
+    m = len(residuals)
+    k = math.ceil((m + 1) * level)
+    return float(residuals[k - 1]) if m and k <= m else None`;
+
+  // Interval cell for the conformal models: conformal when the validation rows allow it, otherwise an
+  // uncalibrated residual-scale interval (the app's fallback differs by model; it is rarely used).
+  const PY_CONFORMAL_INTERVALS = String.raw`half_width = conformal_half_width(predict_point) if SETTINGS["uncertainty"]["enabled"] else None
+train_residual_sd = float(np.std(z_train - predict_point(X_train), ddof=1)) if len(z_train) > 1 else 0.0
+
+
+def predict_with_intervals(X, level):
+    prediction = predict_point(X)
+    if half_width is not None:
+        return prediction, prediction - half_width, prediction + half_width
+    margin = stats.norm.ppf(1 - (1 - level) / 2) * train_residual_sd
+    return prediction, prediction - margin, prediction + margin
+
+
+if half_width is not None:
+    print(f"Split-conformal interval: half-width {half_width:.6g} from {len(sets['validation']['z'])} validation rows.")
+elif SETTINGS["uncertainty"]["enabled"]:
+    print("Too few validation rows to calibrate: uncalibrated interval from the training residual SD "
+          "(the app's own fallback for this model may differ).")`;
+
+  const B6B_CELLS = {
+    elasticnet: {
+      fidelity: 'scikit-learn\'s `ElasticNet` minimises the same objective as the app (on inputs standardised as the app does), so the two agree up to the solvers\' stopping tolerances.',
+      markdown: `## 5. The model: elastic-net regression
+
+Least squares with a penalty λ·(r·Σ|b_j| + (1−r)/2·Σ b_j²) on the coefficients of the standardised inputs, where r
+is the L1 mixing ratio. scikit-learn's \`ElasticNet(alpha=λ, l1_ratio=r)\` minimises exactly this objective
+(both divide the squared error by 2n), so with the inputs standardised as the app does (population SD, on the
+training rows) the coefficients agree up to the two coordinate-descent solvers' stopping tolerances.`,
+      code: String.raw`means, scales = app_standardiser(X_train)
+with warnings.catch_warnings():
+    warnings.simplefilter("ignore")          # alpha = 0 is allowed, with a warning
+    fitted = ElasticNet(alpha=float(params["lambda"]), l1_ratio=float(params["l1Ratio"]), fit_intercept=True,
+                        tol=1e-12, max_iter=200000).fit((X_train - means) / scales, z_train)
+
+
+def predict_point(X):
+    return fitted.predict((X - means) / scales)
+
+
+notebook_coefficients = [float(fitted.intercept_), *fitted.coef_]
+print(f"lambda = {params['lambda']}, L1 ratio = {params['l1Ratio']}; {int(np.sum(np.abs(fitted.coef_) > 1e-10))} non-zero coefficients")
+pd.DataFrame({"coefficient (standardised inputs)": notebook_coefficients}, index=["(intercept)", *feature_names])`
+    },
+    robust: {
+      fidelity: 'scikit-learn\'s `HuberRegressor` estimates the residual scale together with the coefficients, while the app re-estimates a robust scale (the median absolute deviation) at each reweighting step, so the coefficients differ somewhat, mostly where there are outliers.',
+      markdown: `## 5. The model: Huber robust regression
+
+A linear model that down-weights rows with large residuals. Here: scikit-learn's \`HuberRegressor\` with the
+app's threshold (\`epsilon\` = the Huber threshold, at least 1 in scikit-learn) and penalty, on inputs
+standardised as the app does. **It is not the app's algorithm:** scikit-learn estimates the residual scale
+jointly with the coefficients, while the app re-estimates a robust scale (1.4826 × the median absolute
+deviation) at every reweighting step. The fits are close when outliers are few; section 6 shows by how much
+they differ.`,
+      code: String.raw`means, scales = app_standardiser(X_train)
+epsilon = max(1.0, float(params["huberDelta"]))
+if epsilon != float(params["huberDelta"]):
+    print(f"Huber threshold {params['huberDelta']} raised to 1.0, scikit-learn's minimum.")
+fitted = HuberRegressor(epsilon=epsilon, alpha=float(params["ridge"]), max_iter=10000, tol=1e-10,
+                        fit_intercept=True).fit((X_train - means) / scales, z_train)
+
+
+def predict_point(X):
+    return fitted.predict((X - means) / scales)
+
+
+notebook_coefficients = [float(fitted.intercept_), *fitted.coef_]
+print(f"Huber threshold {epsilon}; {int(np.sum(fitted.outliers_))} training rows treated as outliers")
+pd.DataFrame({"coefficient (standardised inputs)": notebook_coefficients}, index=["(intercept)", *feature_names])`
+    },
+    tree: {
+      fidelity: 'scikit-learn\'s `DecisionTreeRegressor` tries every threshold, while the app tries about `maxThresholds` evenly spaced ones per input, so the splits, and the predictions, can differ.',
+      markdown: `## 5. The model: decision-tree regression
+
+scikit-learn's \`DecisionTreeRegressor\` with the app's maximum depth, minimum rows per leaf and number of inputs
+tried per split. **The split search differs:** scikit-learn tries every threshold between distinct values, the
+app about \`maxThresholds\` evenly spaced ones per input, and the random choice of inputs (when not all are
+tried) uses a different random-number generator. The trees, and so the predictions, can differ; section 6 shows
+by how much.`,
+      code: String.raw`fitted = DecisionTreeRegressor(max_depth=int(params["maxDepth"]), min_samples_leaf=int(params["minLeaf"]),
+                               max_features=int(params["maxFeatures"]), random_state=seed).fit(X_train, z_train)
+
+
+def predict_point(X):
+    return fitted.predict(X)
+
+
+notebook_coefficients = None
+print(f"Depth {fitted.get_depth()}, {fitted.get_n_leaves()} leaves (app settings: maximum depth {params['maxDepth']},"
+      f" at least {params['minLeaf']} rows per leaf)")`
+    },
+    forest: {
+      fidelity: 'scikit-learn\'s `RandomForestRegressor` draws different bootstrap samples (another random-number generator) and searches thresholds exhaustively, so individual trees differ; the averaged predictions are usually close.',
+      markdown: `## 5. The model: random-forest regression
+
+scikit-learn's \`RandomForestRegressor\` with the app's number of trees, maximum depth, minimum rows per leaf,
+inputs tried per split and bootstrap sample size (rows drawn with replacement for each tree). **The random draws
+differ** (another random-number generator) and scikit-learn searches every threshold, so individual trees are not
+the same as the app's; the averaged predictions are usually close. Section 6 shows by how much.`,
+      code: String.raw`n_train = len(X_train)
+sample_n = min(n_train, int(params["maxRowsPerTree"]), max(10, round(n_train * float(params["sampleRate"]))))
+fitted = RandomForestRegressor(n_estimators=int(params["nTrees"]), max_depth=int(params["maxDepth"]),
+                               min_samples_leaf=int(params["minLeaf"]), max_features=int(params["maxFeatures"]),
+                               bootstrap=True, max_samples=sample_n, random_state=seed, n_jobs=1).fit(X_train, z_train)
+
+
+def predict_point(X):
+    return fitted.predict(X)
+
+
+notebook_coefficients = None
+print(f"{len(fitted.estimators_)} trees, {sample_n} rows drawn for each")`
+    },
+    gboost: {
+      fidelity: 'scikit-learn\'s `GradientBoostingRegressor` follows the same recipe (squared error, start from the mean, shrunken trees on row subsamples) but draws different subsamples and searches thresholds exhaustively, so the predictions differ somewhat.',
+      markdown: `## 5. The model: gradient-boosted trees
+
+scikit-learn's \`GradientBoostingRegressor\` with the app's number of trees, learning rate, maximum depth,
+minimum rows per leaf and subsample rate. It follows the same recipe as the app (squared error, start from the
+mean, each tree fitted to the current residuals on a random subsample of rows and added with the learning
+rate), but **the subsamples differ** (another random-number generator) and scikit-learn searches every threshold.
+Section 6 shows by how much the predictions differ.`,
+      code: String.raw`fitted = GradientBoostingRegressor(loss="squared_error", n_estimators=int(params["nEstimators"]),
+                                   learning_rate=float(params["learningRate"]), max_depth=int(params["maxDepth"]),
+                                   min_samples_leaf=int(params["minLeaf"]), subsample=float(params["sampleRate"]),
+                                   random_state=seed).fit(X_train, z_train)
+
+
+def predict_point(X):
+    return fitted.predict(X)
+
+
+notebook_coefficients = None
+print(f"{fitted.n_estimators_} trees, learning rate {params['learningRate']}")`
+    },
+    knn: {
+      fidelity: 'scikit-learn\'s `KNeighborsRegressor` (brute-force search) finds the same neighbours by the same distance, and the notebook applies the app\'s rule for neighbours at distance zero, so the predictions agree except where two training rows are exactly equally far from a new row.',
+      markdown: `## 5. The model: k-nearest-neighbour regression
+
+The prediction for a row is the average target of its k nearest training rows, weighted by 1/distance or
+equally, by Euclidean or Manhattan distance on the prepared inputs. scikit-learn's \`KNeighborsRegressor\` with a
+brute-force search finds the same neighbours. The app's rule for neighbours at distance zero (only their values
+are averaged, with either weighting) is applied on top, because scikit-learn's uniform weighting would average all
+k. The two then agree except where training rows are exactly equally far from a new row and the k-th place is shared.`,
+      code: String.raw`fitted = KNeighborsRegressor(n_neighbors=int(params["k"]), weights=params["weighting"],
+                             p=int(params["distancePower"]), algorithm="brute").fit(X_train, z_train)
+
+
+def predict_point(X):
+    """As the app: if any of the k nearest training rows is at distance zero, the mean of those rows' targets;
+    otherwise scikit-learn's weighted average. (scikit-learn's uniform weighting would average all k.)"""
+    prediction = fitted.predict(X)
+    distances, indices = fitted.kneighbors(X)
+    zero = distances < 1e-12
+    for i in np.where(zero[:, 0] if len(X) else [])[0]:
+        prediction[i] = js_mean(list(z_train[indices[i][zero[i]]]))
+    return prediction
+
+
+notebook_coefficients = None
+print(f"k = {params['k']}, {params['weighting']} weighting, {'Manhattan' if int(params['distancePower']) == 1 else 'Euclidean'} distance")`
+    },
+    quantile: {
+      fidelity: 'scikit-learn\'s `QuantileRegressor` solves the quantile-regression problem exactly without a penalty, while the app iterates with an L2 penalty (very small by default), so the coefficients agree closely with the default penalty but not to round-off.',
+      markdown: `## 5. The model: linear quantile regression
+
+Three linear models for the lower, central and upper quantiles of the target; the outer two give the prediction
+interval. scikit-learn's \`QuantileRegressor\` (HiGHS linear-programming solver, no penalty) solves each one
+exactly, without a penalty. The app uses an iterative majorise-minimise method (Hunter & Lange 2000) with an L2
+penalty on the standardised coefficients (0.0001 by default; the value used is printed below), so the two agree
+closely with the default penalty but not to round-off, and less closely with a larger one. The interval's nominal level is
+upper − lower quantile.`,
+      code: String.raw`means, scales = app_standardiser(X_train)
+y_mean, y_sd = js_mean(list(z_train)), (math.sqrt(js_variance(list(z_train))) or 1.0)
+Z_train, ys = (X_train - means) / scales, (z_train - y_mean) / y_sd
+fits = {}
+for part, key in (("lower", "lowerQuantile"), ("center", "quantile"), ("upper", "upperQuantile")):
+    fits[part] = QuantileRegressor(quantile=float(params[key]), alpha=0.0, solver="highs").fit(Z_train, ys)
+
+
+def quantile_part(X, part):
+    return y_mean + y_sd * fits[part].predict((X - means) / scales)
+
+
+def predict_point(X):
+    return quantile_part(X, "center")
+
+
+def predict_with_intervals(X, level):
+    a, b = quantile_part(X, "lower"), quantile_part(X, "upper")
+    return predict_point(X), np.minimum(a, b), np.maximum(a, b)
+
+
+notebook_coefficients = [float(fits["center"].intercept_), *fits["center"].coef_]
+print(f"Quantiles {params['lowerQuantile']:.4g}, {params['quantile']:.4g}, {params['upperQuantile']:.4g}")
+print(f"The app's L2 penalty ({params['l2']:g} on the standardised coefficients) is not applied: QuantileRegressor offers"
+      " only an L1 penalty." + (" At this size it shrinks the app's coefficients noticeably, so expect larger differences."
+                                if float(params["l2"]) > 1e-3 else " At this size its effect is very small."))
+pd.DataFrame({"central-quantile coefficient (standardised scale)": notebook_coefficients}, index=["(intercept)", *feature_names])`
+    },
+    gp: {
+      fidelity: 'scikit-learn\'s `GaussianProcessRegressor` is given the app\'s fitted kernel, noise and training rows, so its predictions and intervals agree with the app\'s to round-off. The hyperparameter search itself is not repeated (as with tuning).',
+      markdown: `## 5. The model: Gaussian-process regression
+
+scikit-learn's \`GaussianProcessRegressor\` with the kernel the app fitted: the same kernel family, length scale,
+amplitude and noise (chosen in the app by maximum marginal likelihood, on the target standardised inside the GP),
+fixed here (\`optimizer=None\`), and the same training rows (all of them, or the app's representative subset).
+Predictions and intervals should then agree with the app's to round-off. The hyperparameter search itself is not
+repeated, as with tuning; scikit-learn's own optimiser would search differently.
+
+**Prediction intervals** are the GP's predictive distribution for a new observation (including the noise),
+mean ± z·SD.`,
+      code: String.raw`subset = [int(i) for i in params["subsetIndices"]]
+Xs = X_train[subset]
+ys = (z_train[subset] - params["yShift"]) / params["yScale"]
+y_centre = js_mean(list(ys))
+s2, length = float(params["signalVariance"]), max(1e-6, float(params["lengthScale"]))
+shape = {
+    "rbf": RBF(length, length_scale_bounds="fixed"),
+    "matern32": Matern(length, length_scale_bounds="fixed", nu=1.5),
+    "matern52": Matern(length, length_scale_bounds="fixed", nu=2.5),
+    "rq": RationalQuadratic(length, alpha=max(1e-4, float(params.get("rqAlpha") or 1)),
+                            length_scale_bounds="fixed", alpha_bounds="fixed"),
+    "linear": DotProduct(sigma_0=math.sqrt(max(0.0, float(params.get("linearOffset") or 0))), sigma_0_bounds="fixed"),
+}[params["kernel"]]
+kernel = ConstantKernel(s2, constant_value_bounds="fixed") * shape + WhiteKernel(float(params["noise2"]), noise_level_bounds="fixed")
+fitted = GaussianProcessRegressor(kernel=kernel, alpha=float(params["jitter"]), optimizer=None,
+                                  normalize_y=False).fit(Xs, ys - y_centre)
+
+
+def predict_point(X):
+    return params["yShift"] + params["yScale"] * (y_centre + fitted.predict(X))
+
+
+def predict_with_intervals(X, level):
+    mean, sd = fitted.predict(X, return_std=True)
+    mean = params["yShift"] + params["yScale"] * (y_centre + mean)
+    margin = stats.norm.ppf(1 - (1 - level) / 2) * sd * params["yScale"]
+    return mean, mean - margin, mean + margin
+
+
+notebook_coefficients = None
+print(f"{params['kernel']} kernel, length scale {length:.6g}, amplitude {s2:.6g}, noise variance {params['noise2']:.6g}"
+      f" (standardised target); {len(subset)} of {len(X_train)} training rows")`
+    },
+    ann: {
+      fidelity: 'scikit-learn\'s `MLPRegressor` has the same layers, activation, optimiser and early stopping on the validation rows, but no dropout and a different weight initialisation, so its predictions differ systematically, not only by chance.',
+      markdown: `## 5. The model: neural-network regression
+
+scikit-learn's \`MLPRegressor\` with the app's hidden layers, activation, optimiser (Adam or plain SGD), learning
+rate, batch size and number of epochs, on the target standardised as the app does. Training stops early as in the
+app: after each epoch the error on the **validation rows** is checked, and the network from the best epoch is kept
+once \`patience\` epochs pass without improvement. The settings are mapped onto scikit-learn's conventions: its loss
+is half the mean squared error, so the app's weight decay l2 becomes \`alpha = l2 × batch / 2\` (and, for plain
+SGD, the learning rate doubles).
+
+**It is not the same network**, and the difference is mostly systematic, not chance: scikit-learn has no dropout,
+initialises the weights differently (Glorot rather than the app's He-style scale), uses another random-number
+generator, and leaky ReLU is replaced by ReLU. A network trained with dropout also improves more slowly, so it may
+still be improving when the app's epoch limit stops it. Section 6 shows by how much the results differ.`,
+      code: String.raw`activation = {"relu": "relu", "tanh": "tanh", "sigmoid": "logistic", "leakyRelu": "relu"}[params.get("activation") or "relu"]
+if (params.get("activation") or "relu") == "leakyRelu":
+    print("Leaky ReLU is not available in scikit-learn: ReLU is used.")
+if float(params.get("dropout") or 0) > 0:
+    print(f"Dropout ({params['dropout']}) is not available in scikit-learn's MLPRegressor: trained without it.")
+y_mean, y_sd = js_mean(list(z_train)), (math.sqrt(js_variance(list(z_train))) or 1.0)
+ys_train = (z_train - y_mean) / y_sd
+X_val, ys_val = sets["validation"]["X"], (sets["validation"]["z"] - y_mean) / y_sd
+batch = max(1, min(len(X_train), int(params["batchSize"])))
+sgd = (params.get("optimizer") or "adam") == "sgd"
+
+
+def train_network(member_seed):
+    net = MLPRegressor(hidden_layer_sizes=tuple(int(h) for h in params["hiddenLayers"]), activation=activation,
+                       solver="sgd" if sgd else "adam", learning_rate_init=float(params["learningRate"]) * (2 if sgd else 1),
+                       momentum=0.0, nesterovs_momentum=False, alpha=float(params.get("l2") or 0) * batch / 2,
+                       batch_size=batch, shuffle=True, random_state=member_seed)
+    best, best_loss, stale = None, math.inf, 0
+    for epoch in range(int(params["epochs"])):
+        net.partial_fit(X_train, ys_train)
+        X_check, y_check = (X_val, ys_val) if len(X_val) else (X_train, ys_train)
+        loss = float(np.mean((net.predict(X_check) - y_check) ** 2))
+        if loss + float(params.get("minDelta") or 0) < best_loss:
+            best, best_loss, stale = copy.deepcopy(net), loss, 0
+        else:
+            stale += 1
+        if params.get("earlyStopping", True) is not False and stale >= int(params["patience"]):
+            break
+    return best, epoch + 1
+
+
+members = []
+for i in range(int(params.get("ensembleSize") or 1)):
+    net, epochs_run = train_network(seed + i * 1009)
+    members.append(net)
+    print(f"Network {i + 1}: {epochs_run} epochs")
+
+
+def predict_point(X):
+    return y_mean + y_sd * np.mean([net.predict(X) for net in members], axis=0)
+
+
+notebook_coefficients = None`
+    }
+  };
+
   const PY_EVALUATE = String.raw`# Predictions back on the original scale (with Duan's smearing correction for log targets, fitted on the
 # training rows), interval bounds back-transformed without it, then the same metrics as the app.
 if kind == "log":
@@ -848,28 +1203,37 @@ agreement = dict(
     exportVersion=SETTINGS["exportVersion"], modelType=SETTINGS["modelType"], closedForm=SETTINGS["closedForm"],
     rowsMatch=rows_match, preprocessingMaxRelDiff=preprocessing_max_rel, lambdaMatches=lambda_matches,
     coefficientMaxRelDiff=coefficient_rel, testMetricMaxRelDiff=test_rel, allMetricMaxRelDiff=all_rel,
+    testR2=dict(notebook=results["test"]["r2"], app=SETTINGS["browser"]["evaluation"]["test"]["pointMetrics"]["r2"]),
     splitRows={name: len(split_rows[name]) for name in SPLITS})
 tolerance = 1e-6
-verdict = "agree" if (rows_match and lambda_matches and preprocessing_max_rel <= tolerance and all_rel <= tolerance
-                      and (coefficient_rel is None or coefficient_rel <= tolerance)) else "DIFFER"
-print(f"Notebook and app {verdict}: largest relative difference {all_rel:.2e} in the metrics"
-      + (f", {coefficient_rel:.2e} in the coefficients" if coefficient_rel is not None else "")
-      + f" (tolerance for closed-form models {tolerance:g}).")
+if SETTINGS["closedForm"]:
+    verdict = "agree" if (rows_match and lambda_matches and preprocessing_max_rel <= tolerance and all_rel <= tolerance
+                          and (coefficient_rel is None or coefficient_rel <= tolerance)) else "DIFFER"
+    print(f"Notebook and app {verdict}: largest relative difference {all_rel:.2e} in the metrics"
+          + (f", {coefficient_rel:.2e} in the coefficients" if coefficient_rel is not None else "")
+          + f" (tolerance for closed-form models {tolerance:g}).")
+else:
+    same_data = rows_match and lambda_matches and preprocessing_max_rel <= tolerance
+    print(("Same rows and preparation as the app. " if same_data else "The rows or preparation DIFFER from the app's. ")
+          + f"The model is fitted by scikit-learn: test metrics differ from the app's by up to {test_rel:.2e} (relative)"
+          + (f", coefficients by {coefficient_rel:.2e}" if coefficient_rel is not None else "")
+          + ". See section 5 for why.")
 print("EMS_AGREEMENT " + json.dumps(agreement))`;
 
   // ---------------------------------------------------------------------------------------------
 
   function unavailableReason(artifact) {
     if (!artifact || !artifact.model || !artifact.preprocessor) return 'Train a model first (stage 4).';
-    if (!SUPPORTED_MODELS.includes(artifact.modelType)) {
-      return 'Notebook export is available for linear regression, the polynomial response surface and ridge regression so far; the other models follow.';
-    }
+    if (!SUPPORTED_MODELS.includes(artifact.modelType)) return `Notebook export does not support the model type "${artifact.modelType}".`;
     const membership = artifact.experimentRecord && artifact.experimentRecord.splitMembership;
     if (!membership || !SPLITS.every(name => Array.isArray(membership[name]))) {
       return 'This model was opened from a file that does not record which rows were in each split. Train it again (stage 4) to export a notebook.';
     }
     if (artifact.modelType === 'ridge' && artifact.model.kind !== 'ridge') {
       return 'This ridge model was fitted with a penalty (lambda) of zero or less, which the app treats as ordinary least squares. Set lambda above 0 and train again to export a notebook.';
+    }
+    if (artifact.modelType === 'gp' && !(Number(artifact.model.yScale) > 0 && Array.isArray(artifact.model.subsetIndices))) {
+      return 'This Gaussian-process model was saved by an earlier version. Train it again (stage 4) to export a notebook.';
     }
     if (artifact.modelType === 'polynomial' && !Array.isArray(artifact.model.aliasedTerms)) {
       return 'This polynomial model was saved by an earlier version. Train it again (stage 4) to export a notebook.';
@@ -888,25 +1252,53 @@ print("EMS_AGREEMENT " + json.dumps(agreement))`;
   }
 
   function browserModelSummary(artifact) {
-    const m = artifact.model;
-    if (artifact.modelType === 'polynomial') {
+    const m = artifact.model, type = artifact.modelType;
+    if (type === 'polynomial') {
       return { terms: m.terms, aliasedTerms: m.aliasedTerms, intercept: m.base.intercept,
         coefficients: [m.base.intercept, ...m.base.coefficients], degreesOfFreedom: m.base.degreesOfFreedom };
     }
-    const summary = { intercept: m.intercept, coefficients: [m.intercept, ...m.coefficients] };
-    if (artifact.modelType === 'linear') { summary.aliasedCoefficients = m.aliasedCoefficients || []; summary.degreesOfFreedom = m.degreesOfFreedom; }
-    if (artifact.modelType === 'ridge') {
-      summary.lambda = m.lambda;
-      summary.conformalRows = m.conformal ? m.conformal.rows : null;
-      summary.bootstrapModels = Array.isArray(m.bootstrapModels) ? m.bootstrapModels.length : 0;
+    if (type === 'linear' || type === 'ridge') {
+      const summary = { intercept: m.intercept, coefficients: [m.intercept, ...m.coefficients] };
+      if (type === 'linear') { summary.aliasedCoefficients = m.aliasedCoefficients || []; summary.degreesOfFreedom = m.degreesOfFreedom; }
+      if (type === 'ridge') {
+        summary.lambda = m.lambda;
+        summary.conformalRows = m.conformal ? m.conformal.rows : null;
+        summary.bootstrapModels = Array.isArray(m.bootstrapModels) ? m.bootstrapModels.length : 0;
+      }
+      return summary;
     }
-    return summary;
+    // Coefficients on the standardised inputs, comparable with the notebook's for these three models.
+    if (type === 'elasticnet' || type === 'robust') return { coefficients: [m.intercept, ...m.coefficients], converged: m.converged !== false };
+    if (type === 'quantile') return { coefficients: [m.centerModel.intercept, ...m.centerModel.coefficients], converged: m.converged !== false };
+    return { coefficients: null };
   }
 
   function modelSettings(artifact) {
-    const m = artifact.model;
-    if (artifact.modelType === 'polynomial') return { degree: m.degree, interactions: m.interactions };
-    if (artifact.modelType === 'ridge') return { lambda: m.lambda };
+    const m = artifact.model, type = artifact.modelType;
+    if (type === 'polynomial') return { degree: m.degree, interactions: m.interactions };
+    if (type === 'ridge') return { lambda: m.lambda };
+    if (['elasticnet', 'robust', 'gboost', 'knn', 'quantile'].includes(type)) return { ...m.params };
+    if (type === 'tree') return { ...m.params };
+    if (type === 'forest') {
+      const t = (m.trees && m.trees[0] && m.trees[0].params) || {};
+      return { nTrees: m.params.nTrees, sampleRate: m.params.sampleRate, maxRowsPerTree: m.params.maxRowsPerTree,
+        maxDepth: t.maxDepth, minLeaf: t.minLeaf, maxThresholds: t.maxThresholds, maxFeatures: t.maxFeatures };
+    }
+    if (type === 'gp') {
+      return { kernel: m.params.kernel || 'rbf', lengthScale: m.params.lengthScale, signalVariance: m.params.signalVariance,
+        noise2: m.noise2, jitter: m.jitterUsed, rqAlpha: m.params.rqAlpha == null ? null : m.params.rqAlpha,
+        linearOffset: m.params.linearOffset == null ? null : m.params.linearOffset, hyperparameterMethod: m.params.hyperparameterMethod,
+        subsetIndices: m.subsetIndices, yShift: m.yShift, yScale: m.yScale };
+    }
+    if (type === 'ann') {
+      const first = m.kind === 'ann-ensemble' ? m.models[0] : m, p = first.params;
+      return { hiddenLayers: p.hiddenLayers, activation: p.activation || 'relu', optimizer: p.optimizer || 'adam',
+        learningRate: Math.max(1e-6, Number(p.learningRate) || 0.001), l2: Math.max(0, Number(p.l2) || 0),
+        epochs: Math.max(1, Math.min(1000, Math.round(Number(p.epochs) || 150))), batchSize: Math.round(Number(p.batchSize) || 32),
+        patience: Math.max(1, Math.round(Number(p.patience) || 20)), minDelta: Math.max(0, Number(p.minDelta) || 1e-5),
+        earlyStopping: p.earlyStopping !== false, dropout: Number(p.dropout) || 0,
+        ensembleSize: m.kind === 'ann-ensemble' ? m.models.length : 1, bestEpoch: first.bestEpoch };
+    }
     return {};
   }
 
@@ -937,7 +1329,7 @@ print("EMS_AGREEMENT " + json.dumps(agreement))`;
       targetTransform: { type: artifact.targetTransform.type, lambda: artifact.targetTransform.lambda,
         smearingFactor: artifact.targetTransform.smearingFactor },
       modelType: artifact.modelType,
-      closedForm: ['linear', 'polynomial', 'ridge'].includes(artifact.modelType),
+      closedForm: CLOSED_FORM.includes(artifact.modelType),
       modelSettings: modelSettings(artifact),
       seed: (artifact.splitConfig && artifact.splitConfig.seed) || 42,
       splitStrategy: artifact.splitConfig ? artifact.splitConfig.strategy : null,
@@ -958,6 +1350,15 @@ print("EMS_AGREEMENT " + json.dumps(agreement))`;
   function md(text) { return { cell_type: 'markdown', metadata: {}, source: lines(text) }; }
   function code(text) { return { cell_type: 'code', execution_count: null, metadata: {}, outputs: [], source: lines(text) }; }
 
+  const CLOSED_FORM_FIDELITY = `**How close to the app?** Linear regression, the polynomial response surface and ridge regression have
+closed-form solutions, so the notebook and the app agree to round-off (the check below uses 1e-6 relative). To
+get there the notebook follows the app's own rules where scikit-learn's defaults differ: how cells are read as
+numbers or as missing, the population standard deviation for scaling, the order of categories, the polynomial
+terms and the rule for dropping aliased terms. On very badly conditioned inputs (for example unscaled powers of
+quantities of very different size) the two calculations can still part company, and section 7 then says so. The
+tuning search is not repeated: the notebook uses the settings
+the app chose. Cross-validation is not repeated either.`;
+
   // options: { embedData: { headers: [...], rows: [ {header: value} ] } | null, exportedOn: 'YYYY-MM-DD' (tests) }
   function buildNotebook(artifact, options) {
     options = options || {};
@@ -969,8 +1370,10 @@ print("EMS_AGREEMENT " + json.dumps(agreement))`;
     const splitRows = Object.fromEntries(SPLITS.map(name => [name, membership[name].map(line => line - 2)]));
     const embed = options.embedData && Array.isArray(options.embedData.rows) ? options.embedData : null;
     const fileName = settings.dataset.fileName || 'data.csv';
-    const modelLabel = { linear: 'linear regression', polynomial: 'polynomial response surface', ridge: 'ridge regression' }[artifact.modelType];
-    const modelCells = MODEL_CELLS[artifact.modelType];
+    const type = artifact.modelType, closedForm = CLOSED_FORM.includes(type), conformal = CONFORMAL.includes(type);
+    const modelLabel = MODEL_LABELS[type];
+    const modelCells = MODEL_CELLS[type] || B6B_CELLS[type];
+    const imports = PY_IMPORTS.replace('__MODEL_IMPORTS__\n', MODEL_IMPORTS[type] ? `${MODEL_IMPORTS[type]}\n` : '');
 
     const dataNotice = embed
       ? `**This notebook contains your data**: all ${embed.rows.length} rows of \`${fileName}\`, as you chose when exporting. Store and share it as you would the data.`
@@ -990,14 +1393,7 @@ ${dataNotice}
 **Running it.** In local Jupyter (\`python -m pip install numpy pandas scikit-learn scipy jupyterlab\`) the data
 stays on your computer. Uploading this notebook and the CSV to Google Colab sends them to Google.
 
-**How close to the app?** Linear regression, the polynomial response surface and ridge regression have
-closed-form solutions, so the notebook and the app agree to round-off (the check below uses 1e-6 relative). To
-get there the notebook follows the app's own rules where scikit-learn's defaults differ: how cells are read as
-numbers or as missing, the population standard deviation for scaling, the order of categories, the polynomial
-terms and the rule for dropping aliased terms. On very badly conditioned inputs (for example unscaled powers of
-quantities of very different size) the two calculations can still part company, and section 7 then says so. The
-tuning search is not repeated: the notebook uses the settings
-the app chose. Cross-validation is not repeated either.`;
+${closedForm ? CLOSED_FORM_FIDELITY : `**How close to the app?** The CSV, the split, the preparation and the target transformation follow the app's own rules exactly (section 3 checks the fitted values). The model itself is fitted with scikit-learn: ${modelCells.fidelity} Section 7 reports the size of the difference. The tuning search is not repeated: the notebook uses the settings the app chose. Cross-validation is not repeated either.`}`;
 
     const settingsCell = [
       '# Settings written by Engineering ML Studio. Change CSV_PATH if the CSV is not next to this notebook.',
@@ -1015,22 +1411,28 @@ the app chose. Cross-validation is not repeated either.`;
 
     const cells = [
       md(intro),
-      code(PY_IMPORTS),
+      code(imports),
       md('## Settings from the app\n\nEverything the app recorded about this analysis, and the rows in each split. The `browser` part holds the app\'s results, for the comparison in section 7.'),
       code(settingsCell),
       code(splitCell),
       md('## 1. Read the CSV as the app does'),
       code(PY_READ),
       code(PY_NUMBERS),
-      md(`## 2. The split\n\nThe rows the app put in each set${settings.splitStrategy ? ` (strategy: ${settings.splitStrategy}, seed ${settings.seed})` : ''}. The model learns from the training rows; the validation rows were used to choose settings${['ridge'].includes(artifact.modelType) ? ' and to calibrate the intervals' : ''}; the test rows are the final, independent check.`),
+      md(`## 2. The split\n\nThe rows the app put in each set${settings.splitStrategy ? ` (strategy: ${settings.splitStrategy}, seed ${settings.seed})` : ''}. The model learns from the training rows; the validation rows were used to choose settings${type === 'ann' ? ', to stop training early' : ''}${type === 'ridge' || conformal ? ' and to calibrate the intervals' : ''}; the test rows are the final, independent check.`),
       code(PY_SPLIT),
       md('## 3. Preparing the inputs\n\nMissing values, category encoding and scaling, fitted on the training rows and applied unchanged to the validation and test rows. The table compares each fitted value with the app\'s.'),
       code(PY_PREPROCESS),
       md('## 4. Target transformation'),
       code(PY_TARGET)
     ];
-    if (artifact.modelType === 'linear' || artifact.modelType === 'polynomial') cells.push(code(PY_OLS));
-    cells.push(md(modelCells.markdown), code(modelCells.code),
+    if (type === 'linear' || type === 'polynomial') cells.push(code(PY_OLS));
+    if (!closedForm) cells.push(code(PY_SHARED_SKLEARN));
+    cells.push(md(modelCells.markdown), code(modelCells.code));
+    if (conformal) {
+      cells.push(md('**Prediction intervals.** As in the app, they are calibrated on the validation rows (split-conformal): the half-width is the ⌈(m+1)(1−α)⌉-th smallest absolute validation residual of the m validation rows, computed here from this notebook\'s own model. If new rows resemble the validation rows, at least 1−α of them are covered on average.'),
+        code(PY_CONFORMAL_INTERVALS));
+    }
+    cells.push(
       md('## 6. Results: notebook and app side by side\n\nR², RMSE and MAE on the original scale of the target, and the coverage and mean width of the prediction intervals, for each split. `relative_difference` compares the notebook with the app.'),
       code(PY_EVALUATE),
       md('## 7. Agreement with the app'),

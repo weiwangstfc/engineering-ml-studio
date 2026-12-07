@@ -16,14 +16,18 @@ release version, so files from earlier releases keep opening. Release process: `
 - k-nearest neighbours predicts about five times faster (a 10,000-row Train click: 46 s → 9 s), with identical
   results.
 
-### Export your analysis as a Python notebook (WORKPLAN B6, first part)
+### Export your analysis as a Python notebook (WORKPLAN B6)
 
 - Stage 5 → *Save and export* → **Export as Python notebook** writes a Jupyter notebook that repeats the analysis
   with pandas, NumPy and scikit-learn: the same CSV, the same training, validation and test rows, the same
   preparation rules, model, settings, metrics and prediction intervals, with the app's results alongside and a
-  check of how closely they agree. Available for linear regression, the polynomial response surface and ridge
-  regression; the other nine models follow. On eight test notebooks the notebook and the app agree to 2.5e-8
-  relative or better (tests/test_notebook_export.py).
+  check of how closely they agree. Available for all twelve models.
+- Linear regression, the polynomial response surface and ridge regression agree with the app to round-off
+  (2.5e-8 relative or better on eight test notebooks). The other nine models are fitted with scikit-learn's own
+  algorithms on exactly the app's data, split and preparation: k-nearest neighbours, the Gaussian process (with
+  the app's fitted kernel) and elastic net agree to 1e-8 or better, quantile regression to 1e-5; Huber, the
+  tree ensembles, the decision tree and the neural network differ by 2–30% in the test metrics, for the reasons
+  given in each notebook and in the user guide (Appendix B, with the measured table).
 - The notebook reads your CSV and checks it is the file the model was trained on; it contains no data rows unless
   you tick *Include the data rows in the notebook*.
 - For least squares the notebook uses a QR factorisation, as the app does: scikit-learn's `LinearRegression`

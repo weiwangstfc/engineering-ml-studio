@@ -34,7 +34,22 @@ const CASES = [
   // Review finding (2026-12-07): two categories tie at the maxCategories cut, and the browser's locale order (b before C)
   // differs from code-point order (C before b). The time split fixes which rows are training rows.
   { name: 'tie_categories_linear', file: 'tie_categories.csv', dir: path.join(FIXTURES, 'data'), target: 'deflection_mm', model: 'linear',
-    set: { maxCategories: '2' }, split: { strategy: 'time', timeColumn: 'seq' } }
+    set: { maxCategories: '2' }, split: { strategy: 'time', timeColumn: 'seq' } },
+  // B6b: the other nine models, fitted by scikit-learn in the notebook. Agreement measured, not asserted at 1e-6.
+  { name: 'steel_elasticnet', file: 'steel_tensile_strength_sample.csv', target: 'yield_strength_mpa', model: 'elasticnet',
+    set: { elasticLambda: '0.05', elasticL1Ratio: '0.5' } },
+  { name: 'house_robust', file: 'house_prices_sample.csv', target: 'price', model: 'robust', set: { targetTransform: 'log' } },
+  { name: 'pipe_tree', file: 'pipe_pressure_drop_sample.csv', target: 'pressure_drop_kpa', model: 'tree', set: {} },
+  { name: 'steel_forest', file: 'steel_tensile_strength_sample.csv', target: 'yield_strength_mpa', model: 'forest', set: {} },
+  { name: 'convective_gboost', file: 'convective_cooling_sample.csv', target: 'heat_dissipation_w', model: 'gboost', set: {} },
+  { name: 'orifice_knn', file: 'orifice_flow_sample.csv', target: 'flow_rate_m3_s', model: 'knn', set: {} },
+  // Review finding (2026-12-07): with uniform weighting the app averages only neighbours at distance zero when there are
+  // any (every training row is its own); scikit-learn would average all k.
+  { name: 'steel_knn_uniform_manhattan', file: 'steel_tensile_strength_sample.csv', target: 'yield_strength_mpa', model: 'knn',
+    set: { knnWeighting: 'uniform', knnDistancePower: '1' } },
+  { name: 'steel_quantile', file: 'steel_tensile_strength_sample.csv', target: 'yield_strength_mpa', model: 'quantile', set: {} },
+  { name: 'pipe_gp', file: 'pipe_pressure_drop_sample.csv', target: 'pressure_drop_kpa', model: 'gp', set: {} },
+  { name: 'steel_ann', file: 'steel_tensile_strength_sample.csv', target: 'yield_strength_mpa', model: 'ann', set: {} }
 ];
 
 async function setValue(page, id, value) {
@@ -150,7 +165,7 @@ test.describe('B6 — export a Project analysis as a Python notebook', () => {
     });
   }
 
-  test('the stage 5 button downloads the notebook; data rows only when the box is ticked; unsupported models say why', async ({ page }) => {
+  test('the stage 5 button downloads the notebook; data rows only when the box is ticked; models that cannot be exported say why', async ({ page }) => {
     test.setTimeout(150_000);
     const c = CASES[0];
     await train(page, c);
@@ -181,13 +196,10 @@ test.describe('B6 — export a Project analysis as a Python notebook', () => {
       return window.EMSNotebookExport.unavailableReason({ ...a, modelType: 'ridge', model: { ...a.model, kind: 'linear' } });
     })).toContain('lambda');
 
-    // A model the export does not cover yet: the button is disabled and says why.
-    await page.evaluate(() => window.EMSProjectShell.goToPanel('step-model'));
-    await page.evaluate(() => { const r = document.querySelector('#step-model input[name="modelType"][value="knn"]'); r.checked = true; r.dispatchEvent(new Event('change', { bubbles: true })); });
-    await page.evaluate(() => window.EMSProjectShell.goToPanel('step-split'));
-    await page.click('#trainBtn');
-    await expect(page.locator('#trainingStatus')).toContainText('complete', { timeout: 90_000 });
-    await expect(page.locator('#exportNotebookBtn')).toBeDisabled();
-    await expect(page.locator('#notebookExportStatus')).toContainText('linear regression, the polynomial response surface and ridge regression');
+    // A Gaussian-process model saved before 2026-11-29 (no target scaling recorded) is refused with the reason.
+    expect(await page.evaluate(() => {
+      const a = window.LocalRegressionApp.state.artifact;
+      return window.EMSNotebookExport.unavailableReason({ ...a, modelType: 'gp', model: { kind: 'gp' } });
+    })).toContain('earlier version');
   });
 });

@@ -478,11 +478,12 @@ reproducibility summary</em> — data, preparation, split and seed, model, inter
 edit it before use. <em>Export as Python notebook</em> is described below.</li>
 <li><strong>Advanced validation and governance.</strong> Shown when you choose <em>Show approval and governance tools</em> (section 7).</li>
 </ol>
-<p><strong>Export as Python notebook</strong> (linear regression, polynomial response surface and ridge regression so far) writes a
+<p><strong>Export as Python notebook</strong> writes a
 Jupyter notebook that repeats the analysis with pandas, NumPy and scikit-learn: the same CSV, inputs and target, the same training,
 validation and test rows, the same preparation rules, model and settings, the same metrics and prediction intervals, with the app's results
-alongside and a check of how closely they agree. For these three models the notebook follows the app's own rules where scikit-learn's
-defaults differ, and agrees with the app to round-off. Put the notebook in the same folder as the CSV and run it in Jupyter; it checks
+alongside and a check of how closely they agree. The CSV, the split and the preparation always follow the app's own rules exactly. Linear
+regression, the polynomial response surface and ridge regression then agree with the app to round-off; the other models are fitted with
+scikit-learn's own algorithms, and agree closely or only roughly depending on the model (<a href="#notebook-export-fidelity">Appendix B</a>). Put the notebook in the same folder as the CSV and run it in Jupyter; it checks
 that the file is the one the model was trained on (columns, row count and fingerprint). It contains no data rows unless you tick
 <em>Include the data rows in the notebook</em>. Run locally, the data stay on your computer; uploading the notebook and CSV to Google
 Colab sends them to Google. The tuning search and cross-validation are not repeated: the notebook uses the settings the app chose.</p>
@@ -667,7 +668,26 @@ prediction. The distribution is combined with training residual
 variation.</p><p>On its own this interval is approximate (the 2026-11-29 survey found it too wide); when validation rows exist, the reported interval is the split-conformal one instead.</p><h4 id="small-deep-ensemble-uncertainty">Small deep ensemble
 uncertainty</h4><p>Two to seven independently initialised networks are trained. Their
 prediction distribution is combined with residual variation.</p><p>Ensembles multiply training time, memory use and exported model
-size.</p><hr/><h2 id="appendix-technical">Appendix B · Technical reference</h2><p>How experiments are recorded, compared and validated. For approval and operation, see also the <a href="./approval-and-operation.html?v=2026.11.1">approval and operation guide</a>.</p><h5 id="experiment-provenance-and-schema-migration-in-v1.0.11">Experiment records, provenance and saved-file migration</h5><h4 id="dataset-fingerprint">Dataset fingerprint</h4><p>After a training CSV is loaded, the app calculates a SHA-256
+size.</p><hr/><h2 id="appendix-technical">Appendix B · Technical reference</h2><p>How experiments are recorded, compared and validated. For approval and operation, see also the <a href="./approval-and-operation.html?v=2026.11.1">approval and operation guide</a>.</p><h4 id="notebook-export-fidelity">How closely an exported notebook matches the app</h4>
+<p>Every notebook reads the CSV, takes the split and fits the preparation exactly as the app does, and checks this. The model is then fitted
+as follows. The figures are the largest relative difference between the notebook's and the app's test-set metrics (R², RMSE, MAE, interval
+coverage, width and score), measured on the example datasets in <code>tests/fixtures/notebook-export/</code> (2026-12-07; scikit-learn 1.9).</p>
+<table><thead><tr><th>Model</th><th>In the notebook</th><th>Measured difference</th><th>Why</th></tr></thead><tbody>
+<tr><td>Linear, polynomial response surface, ridge</td><td>The app's own calculation (QR least squares; scikit-learn <code>Ridge</code>)</td><td>2.5e-8 or less</td><td>Closed form: round-off only</td></tr>
+<tr><td>k-nearest neighbours</td><td><code>KNeighborsRegressor</code>, brute force, with the app's rule for neighbours at distance zero</td><td>5e-15</td><td>Same neighbours and weights; would differ only where rows are exactly equally far</td></tr>
+<tr><td>Gaussian process</td><td><code>GaussianProcessRegressor</code> with the app's fitted kernel, noise and rows</td><td>8e-10</td><td>Same model; the hyperparameter search is not repeated</td></tr>
+<tr><td>Elastic net</td><td><code>ElasticNet</code> on inputs standardised as in the app</td><td>4e-9</td><td>Same objective; solvers stop at slightly different points</td></tr>
+<tr><td>Quantile regression</td><td><code>QuantileRegressor</code> (exact linear programming)</td><td>1e-5</td><td>The app iterates, with an L2 penalty (0.0001 by default) that the notebook does not apply; a larger penalty gives larger differences. On the training rows the exact solution passes exactly through a few rows, so interval coverage there can differ by a few rows</td></tr>
+<tr><td>Huber robust regression</td><td><code>HuberRegressor</code></td><td>2e-2</td><td>Different estimate of the residual scale</td></tr>
+<tr><td>Random forest</td><td><code>RandomForestRegressor</code></td><td>5e-2</td><td>Different random draws and threshold search</td></tr>
+<tr><td>Gradient-boosted trees</td><td><code>GradientBoostingRegressor</code></td><td>1e-1</td><td>Different subsamples and threshold search</td></tr>
+<tr><td>Decision tree</td><td><code>DecisionTreeRegressor</code></td><td>2e-1</td><td>scikit-learn tries every threshold, the app about <code>maxThresholds</code> per input</td></tr>
+<tr><td>Neural network</td><td><code>MLPRegressor</code>, early stopping on the validation rows</td><td>3e-1</td><td>Mostly systematic: no dropout in scikit-learn and a different weight initialisation. In the example the app's network (dropout 0.1) was still improving at its epoch limit (best epoch 145 of 150); scikit-learn's stopped early at 126 epochs, and six retrainings with other seeds gave test R² 0.945–0.964 against the app's 0.919</td></tr>
+</tbody></table>
+<p>For the last five the differences are those between two reasonable fits of the same kind of model, not errors; a larger difference on your
+data can come from the same causes. Where the app calibrates intervals on the validation rows (split-conformal), the notebook does the same from
+its own model.</p>
+<h5 id="experiment-provenance-and-schema-migration-in-v1.0.11">Experiment records, provenance and saved-file migration</h5><h4 id="dataset-fingerprint">Dataset fingerprint</h4><p>After a training CSV is loaded, the app calculates a SHA-256
 fingerprint locally. Before hashing, a UTF-8 byte-order mark is removed
 and Windows or classic-Mac line endings are normalised to line-feed
 characters. This makes fingerprints stable when the CSV content is the
