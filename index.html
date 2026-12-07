@@ -81,7 +81,12 @@
           <summary>Open saved work &middot; more options</summary>
           <p>Open an existing project, a fitted model, or an approved prediction package. These open
             in Project mode.</p>
-          <button class="button secondary" data-mode="project" type="button">Go to Project mode</button>
+          <div class="action-row wrap compact">
+            <button id="homeOpenProjectBtn" class="button primary" type="button">Open a saved project (.mlproject)</button>
+            <button class="button secondary" data-mode="project" type="button">Go to Project mode</button>
+          </div>
+          <p class="fine-print">A project file keeps your experiments, settings and results. Load the same CSV again afterwards to retrain or
+            predict with the data.</p>
         </details>
       </div>
       <section class="fit-check" aria-labelledby="fitCheckHeading">
@@ -581,6 +586,7 @@ jupyter lab notebooks/pipe_pressure_drop.ipynb</code></pre>
       <h1>Engineering project workspace</h1>
       <span class="app-mode-chip">Project</span>
       <span id="projectStatusText" class="app-project-status" aria-live="polite">No dataset loaded</span>
+      <span id="projectSaveStatus" class="app-save-status" aria-live="polite"></span>
     </div>
     <div class="app-topbar-actions">
       <button id="topbarHomeBtn" class="topbar-action" type="button">Home</button>

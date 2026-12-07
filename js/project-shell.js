@@ -390,6 +390,15 @@
     if (save) save.addEventListener('click', function () { clickById('downloadProjectBtn'); });
     var open = document.getElementById('topbarOpenBtn');
     if (open) open.addEventListener('click', function () { clickById('projectFile'); });
+    // C4: Home → "Open a saved project" goes to Project mode and opens the file chooser in the same click.
+    var homeOpen = document.getElementById('homeOpenProjectBtn');
+    if (homeOpen) {
+      homeOpen.addEventListener('click', function () {
+        var link = document.querySelector('.top-nav [data-nav="project"]');
+        if (link) link.click();
+        clickById('projectFile');
+      });
+    }
     // #privacyInfoBtn and the Help link are wired by app.js / native anchors.
   }
 

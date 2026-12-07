@@ -16,6 +16,15 @@ release version, so files from earlier releases keep opening. Release process: `
 - k-nearest neighbours predicts about five times faster (a 10,000-row Train click: 46 s → 9 s), with identical
   results.
 
+### Saving and reopening (WORKPLAN C4)
+
+- The Project top bar says whether your work is saved: *Not saved yet*, *Unsaved changes*, or *Saved* / *Downloaded*
+  with the time and file name. *Save project* is disabled, with the reason, until a model has been trained (it used to
+  do nothing).
+- Leaving or reloading the page with experiments that are in no project file asks first, unless Local recovery is on.
+- After saving and after opening, the message says what the file holds and which CSV to load again. Home → *Open saved
+  work* has an *Open a saved project* button that goes straight to the file chooser. The project file is unchanged.
+
 ### Acting on data-quality findings (WORKPLAN C5)
 
 - In stage 2, a data-quality finding about one selected input (identifier-like, constant or near-constant, mostly

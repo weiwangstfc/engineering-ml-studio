@@ -159,6 +159,12 @@
     const exportNotebookBtn = document.getElementById('exportNotebookBtn');
     if (exportNotebookBtn) exportNotebookBtn.addEventListener('click', exportNotebook);
     renderNotebookExportState();
+    renderSaveStatus();
+    // C4: warn before leaving with experiments that are in no project file, unless Local recovery keeps a copy.
+    global.addEventListener('beforeunload', event => {
+      if (!hasUnsavedWork() || (global.LRSRecovery && global.LRSRecovery.enabled())) return;
+      event.preventDefault(); event.returnValue = '';
+    });
     document.addEventListener('click', event => { const btn = event.target.closest('.export-plot'); if (btn) exportPlot(btn.dataset.plot); });
     els.predictionFile.addEventListener('change', () => { if (els.predictionFile.files[0]) predictUnknownCsv(els.predictionFile.files[0]); });
     els.predictionFeature.addEventListener('change', renderUnknownPredictionPlot);
@@ -533,6 +539,7 @@
       candidate.governance=candidate.governance||{};
       candidate.governance.lifecycleStatus=global.LRSGovernance.lifecycleStatus(candidate.approval);
       syncExperimentApproval(candidate); renderApprovalWorkspace(); renderComparisonWorkspace(); renderApprovedPackageSummary(); saveRecoverySnapshot();
+      renderSaveStatus();
       alertUser(`Approval decision recorded for ${approvalCandidateLabel(candidate)} as ${candidate.approval.status}.`,check.operational?'success':'warning');
     } catch(error) { alertUser(error.message,'error'); }
   }
@@ -748,6 +755,7 @@
   }
 
   function renderMonitoringRecord(){
+    renderSaveStatus();
     if(!els.monitoringSummary)return;
     const record=state.monitoringRecord||(state.artifact&&state.artifact.monitoring&&state.artifact.monitoring.latest);
     if(!record){els.monitoringSummary.innerHTML='Upload an operational-results CSV to calculate performance after deployment.';els.downloadMonitoringBtn.disabled=true;els.evaluateRevalidationBtn.disabled=true;return;}
@@ -1825,6 +1833,7 @@
   }
 
   function renderResults() {
+    renderSaveStatus();
     if (!state.artifact || !state.artifact.evaluation) return;
     renderExperimentSummary(); renderComparisonWorkspace(); renderValidationWorkspace(); renderApprovalWorkspace(); renderMetricsTable(); renderCvSummary(); renderDiagnosticPlots(); renderMonitoringRecord(); renderRevalidationResult(); refreshChangeExperimentOptions(); saveRecoverySnapshot();
   }
@@ -2085,9 +2094,12 @@
       if (artifact.diagnosticData && artifact.evaluation) { populateDiagnosticControls(); renderResults(); unlockPanel('step-diagnostics'); }
       unlockPanel('step-predict');
       const migrated = project.migration && project.migration.fromSchemaVersion < project.migration.toSchemaVersion;
-      alertUser(migrated
-        ? `Project migrated from schema ${project.migration.fromSchemaVersion} to ${project.migration.toSchemaVersion}. The original CSV was not stored.`
-        : 'Project restored. The original CSV was not stored; upload it again to retrain or restore data-dependent controls.', 'warning');
+      const csv = artifact.dataset && artifact.dataset.fileName;
+      const reload = state.rows.length ? '' : ` The CSV is not in the project file: to retrain or predict with the data, load ${csv || 'the same CSV'} again (stage 1).`;
+      alertUser(`Opened ${file.name}: ${state.experiments.length} experiment(s) with their settings and results.${reload}` +
+        (migrated ? ` It was saved by an earlier version (project schema ${project.migration.fromSchemaVersion}) and has been updated to schema ${project.migration.toSchemaVersion}.` : ''), 'success');
+      state.saveRecord = { key: projectSaveKey(), name: file.name, how: 'opened', at: new Date() };
+      renderSaveStatus();
       renderApprovedPackageSummary(); renderMonitoringRecord(); refreshChangeExperimentOptions(); saveRecoverySnapshot();
       if (artifact.diagnosticData) $('step-diagnostics').scrollIntoView({behavior:'smooth'});
     } catch (error) { alertUser(error.message, 'error'); }
@@ -2411,7 +2423,44 @@
     if(!state.artifact)return;
     const artifacts=experimentArtifacts();
     const project={artifactType:'local-regression-project',schemaVersion:global.LRSPlatform.schemas.project,appVersion:APP_VERSION,savedAt:new Date().toISOString(),notice:'Not a copy of the original CSV (upload it again to retrain), but per-row results contain the values of the selected inputs and target.',originalCsvIncluded:false,activeExperimentId:state.artifact.experimentId,preferredExperimentId:state.preferredExperimentId,approvalCandidateExperimentId:state.approvalCandidateExperimentId,experiments:state.experiments.length?state.experiments:[state.artifact.experimentRecord],artifacts:artifacts.length?artifacts:[state.artifact],artifact:state.artifact,monitoringRecords:artifacts.flatMap(item=>item.monitoring&&Array.isArray(item.monitoring.records)?item.monitoring.records:[]),governance:{lifecycleEvents:artifacts.flatMap(item=>item.approval&&Array.isArray(item.approval.history)?item.approval.history:[]),changeAssessments:state.modelChangeAssessment?[state.modelChangeAssessment]:[]}};
-    await saveJsonWithPicker(project,baseName()+'.mlproject','Regression project');
+    const saved = await saveJsonWithPicker(project,baseName()+'.mlproject','Regression project',true);
+    if (!saved) return;
+    state.saveRecord = { key: projectSaveKey(), name: saved.name, how: saved.how, at: new Date() };
+    renderSaveStatus();
+    const csv = state.fileName || (state.artifact.dataset && state.artifact.dataset.fileName);
+    alertUser(`${saved.how === 'picker' ? 'Saved' : 'Downloaded'} ${saved.name}: ${state.experiments.length} experiment(s) with their settings and results. To continue later, use Open project, then load ${csv || 'the same CSV'} again to retrain or predict.`, 'success');
+  }
+
+  // C4: whether the work since the last save or open is in a project file. The key covers what a project file holds
+  // that can change in a session: the experiments, the chosen one, the approval decision and monitoring records.
+  function projectSaveKey() {
+    if (!state.artifact) return null;
+    const perExperiment = Object.values(state.experimentArtifacts || {}).map(a => [a.experimentId,
+      (a.approval && a.approval.status) || null, JSON.stringify((a.approval && a.approval.history) || []).length,
+      ((a.monitoring && a.monitoring.records) || []).length]).sort((x, y) => String(x[0]).localeCompare(String(y[0])));
+    return JSON.stringify([state.experiments.map(r => r.experimentId).sort(), state.artifact.experimentId,
+      state.preferredExperimentId || null, state.approvalCandidateExperimentId || null, perExperiment]);
+  }
+  function hasUnsavedWork() {
+    return Boolean(state.artifact) && (!state.saveRecord || state.saveRecord.key !== projectSaveKey());
+  }
+  function renderSaveStatus() {
+    const status = document.getElementById('projectSaveStatus'), save = document.getElementById('topbarSaveBtn');
+    if (save) {
+      save.disabled = !state.artifact;
+      save.title = state.artifact ? 'Save the experiments, settings and results to a .mlproject file' : 'Nothing to save yet: train a model first (stage 4)';
+    }
+    if (!status) return;
+    status.classList.remove('saved', 'unsaved');
+    if (!state.artifact) { status.textContent = ''; return; }
+    const r = state.saveRecord, time = r && r.at ? r.at.toTimeString().slice(0, 5) : '';
+    if (!hasUnsavedWork()) {
+      status.textContent = r.how === 'opened' ? `Opened ${r.name}` : `${r.how === 'picker' ? 'Saved' : 'Downloaded'} ${time} · ${r.name}`;
+      status.classList.add('saved');
+    } else {
+      status.textContent = r ? 'Unsaved changes' : 'Not saved yet';
+      status.classList.add('unsaved');
+    }
   }
   function downloadUnknownPredictions() {
     if(!state.predictionOutput.length)return;
@@ -2444,14 +2493,16 @@
   function clearAlerts(){els.alertRegion.innerHTML='';}
   function sampleIndices(n,max,seed){if(n<=max)return Array.from({length:n},(_,i)=>i);return MLCore.shuffle(Array.from({length:n},(_,i)=>i),MLCore.mulberry32(seed)).slice(0,max).sort((a,b)=>a-b);}
   function downloadJson(value,name){downloadBlob(JSON.stringify(value,null,2),name,'application/json');}
-  async function saveJsonWithPicker(value,suggestedName,description){
+  // Returns how the file was written ({how:'picker'|'download', name}), or null if the user cancelled.
+  async function saveJsonWithPicker(value,suggestedName,description,silent){
     suggestedName=global.LRSSecurity.sanitizeDownloadName(suggestedName,'local-regression-artifact.json');
     const blob=new Blob([JSON.stringify(value,null,2)],{type:'application/json'});
     if(typeof global.showSaveFilePicker==='function'&&global.isSecureContext){
-      try{const handle=await global.showSaveFilePicker({suggestedName,types:[{description,accept:{'application/json':['.json','.mlproject']}}]});const writable=await handle.createWritable();await writable.write(blob);await writable.close();alertUser(`Saved ${suggestedName}.`,'success');return;}
-      catch(error){if(error&&error.name==='AbortError')return;alertUser('Save As was unavailable; using the browser download location instead.','warning');}
+      try{const handle=await global.showSaveFilePicker({suggestedName,types:[{description,accept:{'application/json':['.json','.mlproject']}}]});const writable=await handle.createWritable();await writable.write(blob);await writable.close();if(!silent)alertUser(`Saved ${suggestedName}.`,'success');return { how:'picker', name:handle.name||suggestedName };}
+      catch(error){if(error&&error.name==='AbortError')return null;alertUser('Save As was unavailable; using the browser download location instead.','warning');}
     }
     downloadBlob(blob,suggestedName,'application/json');
+    return { how:'download', name:suggestedName };
   }
   function downloadBlob(content,name,type){name=global.LRSSecurity.sanitizeDownloadName(name,'download');const blob=content instanceof Blob?content:new Blob([content],{type});const url=URL.createObjectURL(blob),a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1000);}
   function downloadDataUrl(url,name){name=global.LRSSecurity.sanitizeDownloadName(name,'plot.png');const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();}

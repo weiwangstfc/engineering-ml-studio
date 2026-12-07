@@ -697,3 +697,6 @@ button.topbar-action { font: inherit; cursor: pointer; }
 /* C5: one-click responses in the data-quality table */
 .compact-button{padding:.35rem .6rem;font-size:.8rem;white-space:nowrap}.quality-action{margin-top:.4rem}.quality-action-status{min-height:1.2em;margin-top:.5rem}
 #dataQualityTable td{white-space:normal}#dataQualityTable td:first-child{white-space:nowrap}#dataQualityTable .wrap-cell{min-width:10rem}
+
+/* C4: save status in the Project top bar */
+.app-save-status{font-size:.8rem;padding:.15rem .5rem;border-radius:999px;margin-left:.4rem}.app-save-status:empty{display:none}.app-save-status.unsaved{background:#fff4d6;color:#7a4b00;border:1px solid #f0c36d}.app-save-status.saved{background:#e6f4ea;color:#1e6b36;border:1px solid #a9d7bc}
