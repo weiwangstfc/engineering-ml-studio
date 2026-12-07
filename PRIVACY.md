@@ -69,6 +69,7 @@ Files are written only when you ask.
 | Project (`.mlproject`) | **Yes.** Like a recovery copy, it keeps every row's values for the inputs and target you used, with predictions and residuals. |
 | Model (`.mlmodel`) and approved package (`.mlpredict`) | Per-row results are removed. A k-nearest-neighbours or Gaussian-process model still contains training rows; models with calibrated (split-conformal) intervals hold the sorted sizes of their validation errors, without the rows they came from; an approved package also holds three example input rows used as self-tests. **If you switch on the combination check (stage 4), every one of these files also contains a reference sample of up to 2,000 training rows (their numeric input values).** |
 | Reports and CSV exports | What the export shows: for example predictions for the rows you uploaded. |
+| Python notebook (`.ipynb`, stage 5) | **No**, unless you tick *Include the data rows in the notebook*: then **yes**, every row of the CSV. Without the data it reads your CSV from its folder; it lists which row positions were in each split, with the fitted preparation values and coefficients. Once run and saved, it also holds the outputs it printed: summaries and metrics, not rows. |
 
 All of them can also reveal information through feature names, value ranges, categories,
 coefficients, approval notes and monitoring results. Store and share them as you would the data itself.

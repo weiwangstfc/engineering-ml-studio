@@ -142,6 +142,9 @@
     els.downloadModelChangeBtn.addEventListener('click', downloadModelChangeAssessment);
     els.downloadProjectBtn.addEventListener('click', downloadProject);
     els.downloadAllPlotsBtn.addEventListener('click', downloadAllPlots);
+    const exportNotebookBtn = document.getElementById('exportNotebookBtn');
+    if (exportNotebookBtn) exportNotebookBtn.addEventListener('click', exportNotebook);
+    renderNotebookExportState();
     document.addEventListener('click', event => { const btn = event.target.closest('.export-plot'); if (btn) exportPlot(btn.dataset.plot); });
     els.predictionFile.addEventListener('change', () => { if (els.predictionFile.files[0]) predictUnknownCsv(els.predictionFile.files[0]); });
     els.predictionFeature.addEventListener('change', renderUnknownPredictionPlot);
@@ -1725,7 +1728,7 @@
   }
 
   function populateDiagnosticControls() {
-    if (!state.artifact) return;
+    if (!state.artifact) { renderNotebookExportState(); return; }
     populateSelect(els.diagnosticFeature, state.artifact.selectedFeatures || [], null, els.diagnosticFeature.value || state.artifact.selectedFeatures[0]);
     const knownSource = state.artifact.splitConfig && (state.artifact.splitConfig.sourceColumn || state.artifact.splitConfig.regimeColumn);
     const columns = state.headers.length ? state.headers : Array.from(new Set(Object.values(state.artifact.diagnosticData || {}).flat().flatMap(r => Object.keys(r.metadata || {}))));
@@ -1733,6 +1736,36 @@
     populateSelect(els.validationGroup, columns, 'No group requirement', (state.artifact.validation&&state.artifact.validation.groupColumn)||knownSource||els.validationGroup.value);
     populateSelect(els.predictionFeature, state.artifact.selectedFeatures || [], null, state.artifact.selectedFeatures && state.artifact.selectedFeatures[0]);
     renderPredictionRequiredColumns();
+    renderNotebookExportState();
+  }
+
+  // B6: export the analysis as a Python notebook (js/notebook-export.js). Disabled, with the reason, when
+  // the model cannot be exported yet.
+  function renderNotebookExportState() {
+    const button = document.getElementById('exportNotebookBtn'), status = document.getElementById('notebookExportStatus');
+    if (!button || !global.EMSNotebookExport) return;
+    const reason = global.EMSNotebookExport.unavailableReason(state.artifact);
+    button.disabled = Boolean(reason);
+    if (status) status.textContent = reason || '';
+  }
+
+  function exportNotebook() {
+    try {
+      const artifact = state.artifact, reason = global.EMSNotebookExport.unavailableReason(artifact);
+      if (reason) return alertUser(reason, 'warning');
+      let embedData = null;
+      if (document.getElementById('notebookEmbedData').checked) {
+        const trained = artifact.dataset && artifact.dataset.fingerprint && artifact.dataset.fingerprint.value;
+        const loaded = state.datasetFingerprint && state.datasetFingerprint.value;
+        if (!state.rows.length || !trained || trained !== loaded) {
+          return alertUser('To include the data rows, load the CSV this model was trained on (stage 1), then export again.', 'warning');
+        }
+        embedData = { headers: state.headers, rows: state.rows };
+      }
+      const notebook = global.EMSNotebookExport.buildNotebook(artifact, { embedData });
+      downloadBlob(JSON.stringify(notebook, null, 1), global.EMSNotebookExport.suggestedFileName(artifact), 'application/x-ipynb+json');
+      alertUser(`Notebook exported${embedData ? ', with the data rows' : ''}. Put it in the same folder as ${artifact.dataset && artifact.dataset.fileName ? artifact.dataset.fileName : 'your CSV'} and run it in Jupyter.`, 'success');
+    } catch (error) { alertUser(error.message, 'error'); }
   }
 
   // Stage 6 Part A says which columns a prediction file needs: the inputs the active model was trained on.
