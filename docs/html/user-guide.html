@@ -359,7 +359,8 @@ trained until you choose.</p>
 <h2 id="learn">4. Learn: Python notebooks, your own data, and beyond</h2>
 <ul>
 <li><strong>Notebooks</strong> reproduce lessons 1 and 2 in Python with <code>pandas</code> and <code>scikit-learn</code>, in Google Colab or
-locally. The numbers differ slightly from the browser — different model code — but the story is the same.</li>
+locally. The numbers differ slightly from the browser — different model code — but the story is the same. To repeat your
+own Project analysis in Python instead, use <em>Export as Python notebook</em> in stage 5.</li>
 <li><strong>Preparing your own data</strong> lists eight checks for a CSV before you load it in Project mode, with a downloadable template.</li>
 <li><strong>Beyond this tool</strong> summarises the problem types and regression methods this tool does not cover, what to use instead, and other free tools that may suit you better.</li>
 </ul>
@@ -474,9 +475,17 @@ Use smaller subsets, fewer folds or reduced ANN epochs.</p><hr/>
 <li><strong>Compare experiments.</strong> Opens once two experiments exist. The table lists experiments comparable with the active one.</li>
 <li><strong>Save and export.</strong> Save the project, download the model, predictions, metrics and plots, and copy a <em>methods and
 reproducibility summary</em> — data, preparation, split and seed, model, interval method and test results — for a report or paper. Check and
-edit it before use.</li>
+edit it before use. <em>Export as Python notebook</em> is described below.</li>
 <li><strong>Advanced validation and governance.</strong> Shown when you choose <em>Show approval and governance tools</em> (section 7).</li>
 </ol>
+<p><strong>Export as Python notebook</strong> (linear regression, polynomial response surface and ridge regression so far) writes a
+Jupyter notebook that repeats the analysis with pandas, NumPy and scikit-learn: the same CSV, inputs and target, the same training,
+validation and test rows, the same preparation rules, model and settings, the same metrics and prediction intervals, with the app's results
+alongside and a check of how closely they agree. For these three models the notebook follows the app's own rules where scikit-learn's
+defaults differ, and agrees with the app to round-off. Put the notebook in the same folder as the CSV and run it in Jupyter; it checks
+that the file is the one the model was trained on (columns, row count and fingerprint). It contains no data rows unless you tick
+<em>Include the data rows in the notebook</em>. Run locally, the data stay on your computer; uploading the notebook and CSV to Google
+Colab sends them to Google. The tuning search and cross-validation are not repeated: the notebook uses the settings the app chose.</p>
 
 <h3 id="stage-6-predict">Stage 6 · Predict and export</h3>
 <ol>
@@ -526,7 +535,8 @@ application opens, with the option to restore or delete it.</p>
 <h3 id="user-controlled-downloads">Files you download</h3>
 <p>Files are written only when you ask. A <strong>project</strong> file keeps every row's values for the inputs and target you used, so treat it
 like the data. <strong>Model</strong> files and <strong>approved packages</strong> drop the per-row results, but k-nearest-neighbours and
-Gaussian-process models still contain training rows, models with calibrated intervals hold the sorted sizes of their validation errors, and an approved package holds three example input rows as self-tests. If you switch on the <em>combination check</em> (stage 4), all of these files also contain its reference sample of up to 2,000 training rows (numeric input values). Any of these files
+Gaussian-process models still contain training rows, models with calibrated intervals hold the sorted sizes of their validation errors, and an approved package holds three example input rows as self-tests. If you switch on the <em>combination check</em> (stage 4), all of these files also contain its reference sample of up to 2,000 training rows (numeric input values). An exported <strong>Python notebook</strong> contains no data rows unless you tick
+<em>Include the data rows in the notebook</em>; it does list which row positions were in each split. Any of these files
 can reveal feature names, value ranges, coefficients and approval notes.</p>
 <hr/><h2 id="limitations">9. Limitations</h2><ul>
 <li>GP uses a shared length scale rather than per-feature ARD.</li>

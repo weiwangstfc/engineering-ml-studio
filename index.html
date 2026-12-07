@@ -1130,6 +1130,17 @@ jupyter lab notebooks/pipe_pressure_drop.ipynb</code></pre>
               <button id="downloadProjectBtn" class="button secondary" type="button">Save project</button>
               <button id="downloadAllPlotsBtn" class="button secondary" type="button">Download all plots</button>
             </div>
+            <div id="notebookExport" class="notebook-export">
+              <div class="action-row wrap">
+                <button id="exportNotebookBtn" class="button secondary" type="button">Export as Python notebook</button>
+                <label class="toggle-inline"><input id="notebookEmbedData" type="checkbox"> Include the data rows in the notebook</label>
+              </div>
+              <p class="fine-print">Repeats this analysis in Python (pandas and scikit-learn) with the same rows, settings and model, and
+                compares its results with the app's. The notebook reads your CSV from its own folder and contains no data rows, unless you tick
+                the box: then store and share it as you would the data. Run in local Jupyter, the data stay on your computer; uploading the
+                notebook and CSV to Google Colab sends them to Google.</p>
+              <p id="notebookExportStatus" class="fine-print" aria-live="polite"></p>
+            </div>
             <p class="fine-print"><strong>The project file contains your data in another form.</strong> It is not a copy of your CSV, but besides the configuration and fitted models it keeps, for every row, the values of the inputs and target you used, with predictions and residuals. Store and share it as you would the data. If the combination check is on (stage 4), model files and approved packages also contain its reference sample of up to 2,000 training rows.</p>
           
           </div>
