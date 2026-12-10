@@ -22,6 +22,8 @@ async function openProject(page) {
 
 async function train(page) {
   await page.setInputFiles('#csvFile', CSV);
+  // Wait for the CSV to be parsed: until then stage 2 is locked and goToPanel (rightly) refuses to open it.
+  await expect(page.locator('#targetColumn option', { hasText: 'pressure_drop_kpa' })).toHaveCount(1);
   await page.evaluate(() => window.EMSProjectShell.goToPanel('step-features'));
   await page.selectOption('#targetColumn', 'pressure_drop_kpa');
   await page.click('#autoFeaturesBtn');
