@@ -16,6 +16,13 @@ release version, so files from earlier releases keep opening. Release process: `
 - k-nearest neighbours predicts about five times faster (a 10,000-row Train click: 46 s → 9 s), with identical
   results.
 
+### Start from a template (WORKPLAN C2)
+
+- After loading a CSV, stage 1 offers **Designed experiment or parametric study**: it fills in the settings that suit a
+  smooth response over planned settings of a few inputs (quadratic response surface, with interactions when the rows
+  allow; linear, polynomial and Gaussian process as the comparison; random split; intervals; cross-validation). It
+  trains nothing; stage 4 opens with a note listing what was set and why, and everything stays editable.
+
 ### Saving and reopening (WORKPLAN C4)
 
 - The Project top bar says whether your work is saved: *Not saved yet*, *Unsaved changes*, or *Saved* / *Downloaded*

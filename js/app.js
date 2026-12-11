@@ -250,6 +250,8 @@
         state.datasetFingerprint = { algorithm:'Unavailable', value:null, error:error.message }; renderDataset(); return state.datasetFingerprint;
       });
       renderDataset(); populateColumnControls(); renderDataQuality(); updateTargetTransformHint(); unlockPanel('step-features');
+      if (global.EMSProjectTemplates) global.EMSProjectTemplates.render();
+      { const note = document.getElementById('templateNote'); if (note) { note.hidden = true; note.innerHTML = ''; } }
       if (state.pendingArtifact) { restoreArtifactSettings(state.pendingArtifact, true); state.pendingArtifact = null; }
       alertUser(`Loaded ${formatNumber(rows.length)} rows and ${formatNumber(headers.length)} columns locally.`, 'success');
     } catch (error) { alertUser(error.message, 'error'); }

@@ -94,6 +94,8 @@
       await loadScript('./js/project-guidance.js', 'EMSProjectGuidance', 15000);
       // Read-only file check after upload: explains layout problems (WORKPLAN C1).
       await loadScript('./js/file-check.js', 'EMSFileCheck', 15000);
+      // Project templates: a presentation-layer handoff that pre-fills Project mode (WORKPLAN C2).
+      await loadScript('./js/project-templates.js', 'EMSProjectTemplates', 15000);
     } catch (error) {
       const region = document.getElementById('alertRegion');
       if (region) region.innerHTML = `<div class="alert error"><strong>Application startup failed.</strong><br>${escapeHtml(error.message)}</div>`;

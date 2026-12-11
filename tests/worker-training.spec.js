@@ -79,9 +79,18 @@ test.describe('D3b: training in a background worker', () => {
 
   test('Cancel stops a running job promptly and the page can train again', async ({ page }) => {
     test.setTimeout(180_000);
-    await setup(page, '/?localOnly=1', BIG, 'y', 'knn');
+    // A job that runs for minutes on any machine: a neural network with no practical epoch limit. (This used kNN and
+    // a fixed 2 s wait; after kNN became about five times faster, a fast CI runner finished it before Cancel.)
+    await setup(page, '/?localOnly=1', BIG, 'y', 'ann');
+    await page.evaluate(() => {
+      for (const [id, v] of [['annEpochs', '1000'], ['annPatience', '1000']]) {
+        const e = document.getElementById(id); e.value = v; e.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
     await page.click('#trainBtn');
-    await page.waitForTimeout(2000);
+    // Cancel once the job is demonstrably running: the worker reports epochs.
+    await expect(page.locator('#trainingStatus')).toContainText('ANN epoch', { timeout: 60_000 });
+    await expect(page.locator('#cancelBtn')).toBeVisible();
     const t = Date.now();
     await page.click('#cancelBtn');
     await expect(page.locator('#alertRegion')).toContainText('Training cancelled', { timeout: 5_000 });

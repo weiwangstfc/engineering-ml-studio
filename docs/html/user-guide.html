@@ -392,6 +392,12 @@ file: numbers written with a decimal comma (<em>“4,9” is read as 49</em>), u
 <em>Load fitted model</em> (<code>.mlmodel</code>) reuses one trained model to review or to predict. <em>Load approved prediction package</em>
 (<code>.mlpredict</code>) and <em>Prediction-only mode</em> are for operators using an approved model (section 7).</p>
 
+<p><strong>Start from a template</strong> (optional). Once a CSV is loaded, stage 1 offers a template that fills in the settings that
+usually suit a kind of problem. <em>Designed experiment or parametric study</em> — a smooth response over planned settings of a few inputs, such as
+a design of experiments, a parameter sweep or a set of simulation runs — chooses the target you pick and the suggested inputs, a quadratic
+polynomial response surface (with interaction terms when there are enough training rows), linear regression, the polynomial and a Gaussian
+process as the baseline comparison, a random 60/20/20 split, prediction intervals and 5-fold cross-validation. It trains nothing: stage 4 opens
+with a note listing what was set and why, and every setting can be changed before you train.</p>
 <h3 id="stage-2-inputs-and-target">Stage 2 · Inputs and target</h3>
 <ol>
 <li><strong>Quantity to predict (target).</strong> Choose the column to predict. A hint describes its range and skewness and says whether a
